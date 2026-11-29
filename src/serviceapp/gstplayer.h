@@ -29,6 +29,8 @@ private:
 class GstPlayer: public PlayerApp, public BasePlayer
 {
 	GstPlayerOptions mPlayerOptions;
+	/* GSTPLAYER_EXTENDED "version" of the running gstplayer2, 0 = not sent */
+	int mVersion = 0;
 	void handleJsonOutput(cJSON* json);
 	void handleProcessStopped(int retval);
 	std::vector<std::string> buildCommand();
@@ -40,6 +42,7 @@ public:
 	int sendKill();
 	int sendPause();
 	int sendResume();
+	int sendFastForward(int speed);
 	int sendUpdateLength();
 	int sendUpdatePosition();
 	int sendUpdateAudioTracksList();

@@ -151,6 +151,21 @@ int GstPlayer::sendForceStop(){ processKill(); return 0;}
 int GstPlayer::sendKill(){ processForceKill(); return 0;}
 int GstPlayer::sendPause(){ return processSend(std::string("p\n"));}
 int GstPlayer::sendResume(){ return processSend(std::string("c\n"));}
+
+/* fast forward f<n> / rewind b<n>: gstplayer2 10026 runs them as keyframe
+ * seeks on a timer. An older one took "b<n>" for a seek to 0 and changed
+ * the rate on "f<n>", which the dvb sinks do not follow: not sent to it. */
+int GstPlayer::sendFastForward(int speed)
+{
+	if (mVersion < 10026)
+		return -1;
+	std::stringstream sstm;
+	if (speed < 0)
+		sstm << "b" << -speed << std::endl;
+	else
+		sstm << "f" << speed << std::endl;
+	return processSend(sstm.str());
+}
 int GstPlayer::sendUpdateLength(){ return processSend(std::string("l\n"));}
 int GstPlayer::sendUpdatePosition(){ return processSend(std::string("j\n"));}
 int GstPlayer::sendUpdateAudioTracksList(){ return processSend(std::string("al\n"));}
@@ -205,7 +220,11 @@ void GstPlayer::handleJsonOutput(cJSON *json)
 		return;
 	cJSON* value = cJSON_GetObjectItem(json, key);
 
-	if (!strcmp(key, "PLAYBACK_PLAY"))
+	if (!strcmp(key, "GSTPLAYER_EXTENDED"))
+	{
+		mVersion = cJsonGetInt(value, "version", 0);
+	}
+	else if (!strcmp(key, "PLAYBACK_PLAY"))
 	{
 		if (!cJsonGetInt(value, "sts"))
 		{
