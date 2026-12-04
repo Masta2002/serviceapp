@@ -697,6 +697,11 @@ void ExtEplayer3::handleJsonOutput(cJSON *json)
 		readAudioExtras(value, a);
 		recvAudioTrackCurrent(0, a);
 	}
+	else if (!strcmp(key, "a_added"))
+	{
+		sendUpdateAudioTracksList();
+		sendUpdateAudioTrackCurrent();
+	}
 	else if (!strcmp(key, "a_l"))
 	{
 		std::vector<audioStream> streams;

@@ -1811,9 +1811,15 @@ RESULT eServiceApp::enableSubtitles(iSubtitleUser* user, struct SubtitleTrack& t
 	m_pending_subtitle_user = nullptr;
 	if (isEmbeddedTrack(track)) {
 		eDebug("eServiceApp::enableSubtitles - track = %d (embedded)", track.pid);
-		clearEmbeddedSubtitlePages(true);
 		m_subtitle_pages = &m_embedded_subtitle_pages;
-		player->subtitleSelectTrack(track.pid);
+		// InfoBar restarts subtitles when seekability changes. The player
+		// may already have sent all WebVTT cues for the buffered segments.
+		if (same_track && !m_embedded_subtitle_pages.empty()) {
+			m_subtitle_sync_timer->start(1, true);
+		} else {
+			clearEmbeddedSubtitlePages(true);
+			player->subtitleSelectTrack(track.pid);
+		}
 	} else if (isExternalTrack(track)) {
 		eDebug("eServiceApp::enableSubtitles - track = %d (external)", track.pid);
 		stopEmbeddedSubtitles(was_embedded);

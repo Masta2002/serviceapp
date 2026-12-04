@@ -519,7 +519,7 @@ int M3U8VariantsExplorer::fetchMasterUrl(const std::string& url, HeaderMap& head
     bool m3u8HeaderParsed = false;
     bool m3u8StreamInfoParsing = false;
     // audio of its own (EXT-X-MEDIA) is not in the variant playlists
-    bool alternativeAudio = false;
+    bool externalTracks = false;
     M3U8StreamInfo m3u8StreamInfo;
     while (1)
     {
@@ -588,10 +588,11 @@ int M3U8VariantsExplorer::fetchMasterUrl(const std::string& url, HeaderMap& head
                 // throw std::out_of_range, which aborts enigma2
                 parseStreamInfoAttributes(line.size() > 18 ? line.substr(18).c_str() : "", m3u8StreamInfo);
             }
-            else if (!line.compare(0, 13, "#EXT-X-MEDIA:") && line.find("TYPE=AUDIO") != std::string::npos
+            else if (!line.compare(0, 13, "#EXT-X-MEDIA:")
+                    && (line.find("TYPE=AUDIO") != std::string::npos || line.find("TYPE=SUBTITLES") != std::string::npos)
                     && line.find("URI=") != std::string::npos)
             {
-                alternativeAudio = true;
+                externalTracks = true;
             }
             else
             {
@@ -599,11 +600,10 @@ int M3U8VariantsExplorer::fetchMasterUrl(const std::string& url, HeaderMap& head
             }
         }
     }
-    // a single variant would play without that audio: the player gets the
-    // master playlist and its audio tracks
-    if (alternativeAudio && !streams.empty())
+    // A single variant omits audio and subtitle playlists referenced only by the master.
+    if (externalTracks && !streams.empty())
     {
-        fprintf(stderr, "[%s] - audio tracks of their own, playing the master playlist\n", __func__);
+        fprintf(stderr, "[%s] - external audio or subtitles, playing the master playlist\n", __func__);
         streams.clear();
     }
     return streams.empty() ? -1 : 0;
