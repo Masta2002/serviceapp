@@ -338,6 +338,7 @@ The full list of commits of a version is in its [GitHub release](https://github.
 - debug log with the player output and the track and video details; setting "Player log" for the players' own log files
 - a first open of a stream that timed out (exteplayer3 -110) is tried twice more, as gstplayer2 already was
 - with "Auto select stream" the player waits at most 4 s (was 10 s) for the master playlist, then starts with the master url
+- the audio channels in the track description follow the live channel count of the player, not the layout of the open (an ad break 5.1 -> 2.0, 7.1 DD+ listed as 5.1)
 - the seek keys follow a length that comes after the start (gstplayer2 starts before its preroll: a HLS VOD film could not be wound)
 
 ### 0.6
