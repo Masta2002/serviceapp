@@ -28,6 +28,21 @@ struct eServiceAppOptions {
 	eServiceAppOptions() : autoTurnOnSubtitles(SUBTITLES_AUTO_ALL), preferEmbeddedSubtitles(false), HLSExplorer(true), autoSelectStream(true), connectionSpeedInKb(std::numeric_limits<unsigned int>::max()) {};
 };
 
+/* the fill of the network buffer as servicemp3 reports it
+ * (streamed().getBufferCharge()); only the percentage is known */
+class eServiceAppBufferInfo : public iStreamBufferInfo {
+	DECLARE_REF(eServiceAppBufferInfo);
+	int m_percent;
+
+public:
+	explicit eServiceAppBufferInfo(int percent) : m_percent(percent) {}
+	int getBufferPercentage() const { return m_percent; }
+	int getAverageInputRate() const { return 0; }
+	int getAverageOutputRate() const { return 0; }
+	int getBufferSpace() const { return 0; }
+	int getBufferSize() const { return 0; }
+};
+
 class eServiceApp : public sigc::trackable,
 					public iPlayableService,
 					public iPauseableService,
@@ -76,6 +91,9 @@ class eServiceApp : public sigc::trackable,
 	bool m_paused;
 	bool m_debug;
 	int m_framerate, m_width, m_height, m_progressive, m_gamma;
+	/* evGstreamerPlayStarted was sent: the buffer indicator of the InfoBar
+	 * (shown from evStart on) is hidden by it, as with servicemp3 */
+	bool m_buffering_done = false;
 
 	typedef std::map<uint32_t, subtitleMessage> subtitle_pages_map;
 	typedef std::pair<uint32_t, subtitleMessage> subtitle_pages_map_pair;
@@ -312,9 +330,7 @@ public:
 	RESULT isCurrentlySeekable();
 
 	// iStreamedService
-	ePtr<iStreamBufferInfo> getBufferCharge() {
-		return 0;
-	};
+	ePtr<iStreamBufferInfo> getBufferCharge();
 	int setBufferSize(int size) {
 		(void)size;
 		return 0;

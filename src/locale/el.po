@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: ServiceApp\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-27 02:02+0100\n"
+"POT-Creation-Date: 2026-11-27 23:17+0100\n"
 "PO-Revision-Date: 2026-11-27 00:12+0100\n"
 "Last-Translator: \n"
 "Language-Team: none\n"
@@ -160,6 +160,9 @@ msgstr "Όχι"
 msgid "Offer only the default audio track of a HLS stream instead of all of its languages."
 msgstr "Προσφορά μόνο του προεπιλεγμένου κομματιού ήχου μιας ροής HLS αντί για όλες τις γλώσσες της."
 
+msgid "Play with GStreamer's playbin3 instead of playbin. playbin is the default and plays HLS and DASH more reliably, playbin3 can help with some files."
+msgstr ""
+
 msgid "Play with ServiceExtEplayer3"
 msgstr "Αναπαραγωγή με ServiceExtEplayer3"
 
@@ -267,6 +270,9 @@ msgstr "Ενεργοποίηση του explorer που λαμβάνει ροέ�
 
 msgid "Turn on the embedded subtitles support."
 msgstr "Ενεργοποίηση υποστήριξης ενσωματωμένων υποτίτλων."
+
+msgid "Use playbin3"
+msgstr ""
 
 msgid "Variant of a HLS or DASH stream the player picks: Auto and Highest play the best one, Lowest the smallest."
 msgstr "Παραλλαγή ροής HLS ή DASH που επιλέγει το player: Αυτόματο και Υψηλότερη αναπαράγουν την καλύτερη, Χαμηλότερη τη μικρότερη."

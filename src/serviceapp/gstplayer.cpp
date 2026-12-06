@@ -12,6 +12,14 @@ const std::string GST_VIDEO_SINK           = "video_sink";
 const std::string GST_AUDIO_SINK           = "audio_sink";
 const std::string GST_AUDIO_TRACK_IDX      = "audio_id";
 const std::string GST_SUBTITLE_ENABLED     = "subtitles_enabled";
+const std::string GST_KEY                  = "key";      // #sapp_key=kid:key[,kid:key...]
+const std::string GST_PLAYBIN3             = "playbin3"; // #sapp_playbin3=1
+
+/* first gstplayer2 that switches subtitles off with s-1 and sends the track
+ * details of exteplayer3 v188 */
+#define GSTPLAYER2_10026 10026
+/* first gstplayer2 that reports the start / end of winding (PLAYBACK_TRICK_END) */
+#define GSTPLAYER2_10036 10036
 
 GstPlayerOptions::GstPlayerOptions()
 {
@@ -23,6 +31,10 @@ GstPlayerOptions::GstPlayerOptions()
 	settingMap[GST_AUDIO_SINK]           = SettingEntry("-a", "string");
 	settingMap[GST_AUDIO_TRACK_IDX]      = SettingEntry("-i", "int");
 	settingMap[GST_SUBTITLE_ENABLED]     = SettingEntry("-e", true, "bool");
+	/* "drmkey": CENC keys, one --key each, as exteplayer3 */
+	settingMap[GST_KEY]                  = SettingEntry("--key", "keylist");
+	/* "playbin3": play with playbin3 instead of playbin */
+	settingMap[GST_PLAYBIN3]             = SettingEntry("--playbin3", "bool");
 }
 
 SettingMap &GstPlayerOptions::GetSettingMap()
@@ -75,6 +87,16 @@ int GstPlayerOptions::update(const std::string &key, const std::string &val)
 				entry.setValue(val);
 			}
 		}
+		else if (entry.getType() == "keylist")
+		{
+			if (isValidKeyList(val))
+				entry.setValue(val);
+			else
+			{
+				eWarning("GstPlayerOptions::update - invalid value for '%s'", key.c_str());
+				ret = -2;
+			}
+		}
 	}
 	else
 	{
@@ -88,6 +110,12 @@ void GstPlayerOptions::print() const
 {
 	for (SettingIter it(settingMap.begin()); it != settingMap.end(); it++)
 	{
+		/* the content keys are not logged */
+		if (it->first == GST_KEY)
+		{
+			eDebug(" %-30s = %s", it->first.c_str(), it->second.isSet() ? "(set)" : "(not set)");
+			continue;
+		}
 		std::stringstream ss;
 		ss << " %-30s = %s";
 		if (it->first == GST_BUFFER_SIZE)
@@ -100,11 +128,13 @@ void GstPlayerOptions::print() const
 		}
 		eDebug(ss.str().c_str(), it->first.c_str(), it->second.toString().c_str());
 	}
+	eDebug(" %-30s = %d (drmkey %d, playbin3 %d)", "gstplayer2 version", version, drmKey, playbin3);
 }
 
 GstPlayer::GstPlayer(GstPlayerOptions& options): PlayerApp(STD_ERROR)
 {
 	mPlayerOptions = options;
+	mVersion = options.version;
 	eDebug("GstPlayer::GstPlayer initializing with options:");
 	mPlayerOptions.print();
 }
@@ -125,9 +155,25 @@ std::vector<std::string> GstPlayer::buildCommand()
 		{
 			continue;
 		}
+		/* gstplayer2 does not start with an option it does not know */
+		if (i->first == GST_KEY && !mPlayerOptions.drmKey)
+		{
+			eWarning("GstPlayer::buildCommand - this gstplayer does not take --key, the keys are not passed");
+			continue;
+		}
+		if (i->first == GST_PLAYBIN3 && !mPlayerOptions.playbin3)
+		{
+			if (i->second.getValueInt())
+				eWarning("GstPlayer::buildCommand - this gstplayer does not know --playbin3");
+			continue;
+		}
 		if (i->second.getType() == "bool" && i->second.getValueInt())
 		{
 			args.push_back(i->second.getAppArg());
+		}
+		if (i->second.getType() == "keylist")
+		{
+			appendKeyListArgs(args, i->second.getAppArg(), i->second.getValue());
 		}
 		if (i->second.getType() == "int" || i->second.getType() == "string")
 		{
@@ -143,6 +189,7 @@ std::vector<std::string> GstPlayer::buildCommand()
 }
 int GstPlayer::start(eMainloop* context)
 {
+	mErrorReported = false;
 	return processStart(context);
 }
 
@@ -151,6 +198,23 @@ int GstPlayer::sendForceStop(){ processKill(); return 0;}
 int GstPlayer::sendKill(){ processForceKill(); return 0;}
 int GstPlayer::sendPause(){ return processSend(std::string("p\n"));}
 int GstPlayer::sendResume(){ return processSend(std::string("c\n"));}
+
+/* fast forward f<n> / rewind b<n>: gstplayer2 runs them as keyframe seeks on
+ * a timer (10026) and reports the start / end (10036, PLAYBACK_TRICK_END,
+ * canWind). An older one took "b<n>" for a seek to 0 and changed the rate on
+ * "f<n>", which the dvb sinks do not follow: it is not sent to it, enigma2
+ * winds with seeks itself. */
+int GstPlayer::sendFastForward(int speed)
+{
+	if (mVersion < GSTPLAYER2_10036)
+		return -1;
+	std::stringstream sstm;
+	if (speed < 0)
+		sstm << "b" << -speed << std::endl;
+	else
+		sstm << "f" << speed << std::endl;
+	return processSend(sstm.str());
+}
 int GstPlayer::sendUpdateLength(){ return processSend(std::string("l\n"));}
 int GstPlayer::sendUpdatePosition(){ return processSend(std::string("j\n"));}
 int GstPlayer::sendUpdateAudioTracksList(){ return processSend(std::string("al\n"));}
@@ -173,11 +237,31 @@ int GstPlayer::sendSubtitleSelectTrack(int trackId)
 	return processSend(sstm.str());
 }
 
+/* gstplayer2 10026: s-1 switches the subtitles off (also the closed captions) */
+int GstPlayer::sendSubtitleDisable()
+{
+	if (mVersion < GSTPLAYER2_10026)
+		return -1;
+	return processSend(std::string("s-1\n"));
+}
+
 int GstPlayer::sendSeekTo(int seconds)
 {
 	std::stringstream sstm;
 	sstm << "gc" << seconds << std::endl;
 	return processSend(sstm.str());
+}
+
+/* "seekms": gf takes a fraction and has not the 10 s limit before the end of gc */
+int GstPlayer::sendSeekToMs(int mseconds)
+{
+	if (!mSeekMs)
+		return sendSeekTo(mseconds / 1000);
+	if (mseconds < 0)
+		mseconds = 0;
+	char buf[32];
+	snprintf(buf, sizeof(buf), "gf%d.%03d\n", mseconds / 1000, mseconds % 1000);
+	return processSend(std::string(buf));
 }
 
 int GstPlayer::sendSeekRelative(int seconds)
@@ -189,9 +273,45 @@ int GstPlayer::sendSeekRelative(int seconds)
 
 void GstPlayer::handleProcessStopped(int retval)
 {
-	/* the exit codes of gstplayer are not used, but a death by a signal
-	 * (128 + n) is an error and not the end of the stream */
-	recvStopped(exitSignal(retval) ? retval : 0);
+	/* gstplayer2 exit codes as exteplayer3: 0 end or stop, 1 usage (an
+	 * option it does not know) or an abort after the open, 10 the open
+	 * failed (a GST_ERROR came before), 11 stop during the open. A death
+	 * by a signal (128 + n) is an error and not the end of the stream.
+	 * Older gstplayer versions end with 0 or a signal. */
+	if (retval == 10 && !mErrorReported)
+		eWarning("GstPlayer::handleProcessStopped - the stream could not be opened (exit code 10)");
+	else if (retval == 1)
+		eWarning("GstPlayer::handleProcessStopped - gstplayer ended with exit code 1 (options not accepted or abort)");
+	recvStopped(retval);
+}
+
+/* GST_ERROR as an error code eServiceApp knows (isPermanentPlayerError):
+ * the HTTP status as FFmpeg's FFERRTAG, a missing file or no access as
+ * -errno; -1 for the others */
+static int gstErrorCode(const std::string &domain, int code, int http)
+{
+	switch (http)
+	{
+		case 400: return SAPP_FFERRTAG(0xF8, '4', '0', '0');
+		case 401: return SAPP_FFERRTAG(0xF8, '4', '0', '1');
+		case 403: return SAPP_FFERRTAG(0xF8, '4', '0', '3');
+		case 404: return SAPP_FFERRTAG(0xF8, '4', '0', '4');
+		default:
+			if (http > 400 && http < 500)
+				return SAPP_FFERRTAG(0xF8, '4', 'X', 'X');
+			if (http >= 500 && http < 600)
+				return SAPP_FFERRTAG(0xF8, '5', 'X', 'X');
+			break;
+	}
+	if (domain == "resource")
+	{
+		/* GstResourceError: 3 NOT_FOUND, 15 NOT_AUTHORIZED */
+		if (code == 3)
+			return -2;  // ENOENT
+		if (code == 15)
+			return -13; // EACCES
+	}
+	return -1;
 }
 
 void GstPlayer::handleJsonOutput(cJSON *json)
@@ -205,27 +325,26 @@ void GstPlayer::handleJsonOutput(cJSON *json)
 		return;
 	cJSON* value = cJSON_GetObjectItem(json, key);
 
-	if (!strcmp(key, "PLAYBACK_PLAY"))
+	if (!strcmp(key, "GSTPLAYER_EXTENDED"))
+	{
+		mVersion = cJsonGetInt(value, "version", 0);
+		mSeekMs = cJsonGetInt(value, "seekms") != 0;
+		/* 10036 winds forwards and backwards itself and reports the start /
+		 * end (PLAYBACK_TRICK_END), as exteplayer3 with "trick" */
+		mCanWind = mVersion >= GSTPLAYER2_10036;
+		eDebug("GstPlayer::handleJsonOutput - gstplayer version %d, seekms %d, wind %d", (int)mVersion, (int)mSeekMs, (int)mCanWind);
+	}
+	else if (!strcmp(key, "PLAYBACK_PLAY"))
 	{
 		if (!cJsonGetInt(value, "sts"))
 		{
 			recvStarted(0);
 		}
 	}
-	else if (!strcmp(key, "PLAYBACK_INFO"))
+	else if (!strcmp(key, "PLAYBACK_INFO") || !strcmp(key, "PLAYBIN") || !strcmp(key, "PLAYBACK_OPEN"))
 	{
-//		int isPlaying = cJsonGetInt(value, "isPlaying");
-//		int isPaused = cJsonGetInt(value, "isPaused");
-//		int isForwarding = cJsonGetInt(value, "isForwarding");
-//		int isSeeking = cJsonGetInt(value, "isSeeking");
-//		int isCreatingPhase = cJsonGetInt(value, "isCreatingPhase");
-//		float backWard = cJsonGetDouble(value, "BackWard");
-//		int slowMotion = cJsonGetInt(value, "SlowMotion");
-//		int speed = cJsonGetInt(value, "Speed");
-//		int avSync = cJsonGetInt(value, "AVSync");
-//		int isAudio = cJsonGetInt(value, "isAudio");
-//		int isVideo = cJsonGetInt(value, "isVideo");
-//		int isSubtitle = cJsonGetInt(value, "isSubtitle");
+		/* state, the pipeline (playbin / playbin3), the first preroll: the
+		 * start comes with PLAYBACK_PLAY, a failed open with GST_ERROR */
 	}
 	else if (!strcmp(key, "v_c"))
 	{
@@ -240,10 +359,12 @@ void GstPlayer::handleJsonOutput(cJSON *json)
 		// this would crash if somebody was using older version
 		// of gstplayer where progressive was not passed
 		cJSON *progressive = value ? cJSON_GetObjectItem(value, "p") : NULL;
-		if (progressive != NULL)
+		if (progressive != NULL && progressive->type == cJSON_Number && progressive->valueint >= 0)
 		{
 			v.progressive = progressive->valueint;
 		}
+		/* gstplayer2 10026: HDR, profile@level, bit depth, aspect ratio */
+		cJsonReadVideoExtras(value, v);
 		recvVideoTrackCurrent(0, v);
 	}
 	else if (!strcmp(key, "a_s"))
@@ -262,6 +383,7 @@ void GstPlayer::handleJsonOutput(cJSON *json)
 		a.id = cJsonGetInt(value, "id");
 		a.description = cJsonGetStr(value, "e");
 		a.language_code = cJsonGetStr(value, "n");
+		cJsonReadAudioExtras(value, a);
 		recvAudioTrackCurrent(0, a);
 	}
 	else if (!strcmp(key, "a_l"))
@@ -274,6 +396,7 @@ void GstPlayer::handleJsonOutput(cJSON *json)
 			a.id = cJsonGetInt(subitem, "id");
 			a.description = cJsonGetStr(subitem, "e");
 			a.language_code = cJsonGetStr(subitem, "n");
+			cJsonReadAudioExtras(subitem, a);
 			streams.push_back(a);
 		}
 		recvAudioTracksList(0, streams);
@@ -294,6 +417,7 @@ void GstPlayer::handleJsonOutput(cJSON *json)
 		s.id = cJsonGetInt(value, "id");
 		s.description = cJsonGetStr(value, "e");
 		s.language_code = cJsonGetStr(value, "n");
+		cJsonReadSubtitleExtras(value, s);
 		recvSubtitleTrackCurrent(0, s);
 	}
 	else if (!strcmp(key, "s_l"))
@@ -306,12 +430,21 @@ void GstPlayer::handleJsonOutput(cJSON *json)
 			s.id = cJsonGetInt(subitem, "id");
 			s.description = cJsonGetStr(subitem, "e");
 			s.language_code = cJsonGetStr(subitem, "n");
+			/* picture subtitles (S_GRAPHIC/PGS, DVB, ...): gstplayer2 lists
+			 * them but drops their pages, a selected one would show nothing
+			 * (and "Forced only" could pick a forced PGS track) */
+			if (s.description.compare(0, 10, "S_GRAPHIC/") == 0)
+				continue;
+			/* gstplayer2 10033: the forced flag (Matroska) and the title */
+			cJsonReadSubtitleExtras(subitem, s);
 			streams.push_back(s);
 		}
 		recvSubtitleTracksList(0, streams);
 	}
 	else if (!strcmp(key, "PLAYBACK_SUBTITLE"))
 	{
+		/* text subtitles (-e) and closed captions ("cc":1, pieces that
+		 * follow each other without overlap) */
 		subtitleMessage s;
 		s.start_ms = cJsonGetInt(value, "start");
 		s.duration_ms = cJsonGetInt(value, "duration");
@@ -331,30 +464,72 @@ void GstPlayer::handleJsonOutput(cJSON *json)
 		int positionInMs = cJsonGetInt(value, "ms");
 		recvPosition(0, positionInMs);
 	}
+	else if (!strcmp(key, "c_l"))
+	{
+		/* gstplayer2 ("c_l" in GSTPLAYER_EXTENDED): MKV / MP4 chapters, sent by itself */
+		std::vector<chapterEntry> chapters;
+		cJsonReadChapters(value, chapters);
+		recvChapters(chapters);
+	}
+	else if (!strcmp(key, "m_t"))
+	{
+		/* the song of a stream without video (ICY StreamTitle, tags):
+		 * {"m_t":{"rt":"Artist - Title","t":"Title","a":"Artist"}} */
+		recvMetadata(cJsonGetStr(value, "t"), cJsonGetStr(value, "a"), cJsonGetStr(value, "rt"));
+	}
+	else if (!strcmp(key, "PLAYBACK_BUFFERING"))
+	{
+		recvBuffering(cJsonGetInt(value, "percent", -1));
+	}
+	else if (!strcmp(key, "BITRATE"))
+	{
+		/* measured by gstplayer2 in kbit/s, -1 unknown */
+		recvBitrateKbps(cJsonGetInt(value, "v", -1), cJsonGetInt(value, "a", -1));
+	}
 	else if (!strcmp(key, "GST_ERROR"))
 	{
 		errorMessage e;
 		e.message = cJsonGetStr(value, "msg");
-		//e.code = cJsonGetInt(value, "code");
+		/* "fatal" 0 (gstplayer2): the playback goes on, e.g. the audio sink
+		 * cannot play the codec while the picture runs - not an error that
+		 * ends the stream. Older gstplayer versions do not send it. */
+		if (!cJsonGetInt(value, "fatal", 1))
+		{
+			eWarning("GstPlayer::handleJsonOutput - GStreamer error, playback goes on: %s", e.message.c_str());
+			return;
+		}
+		e.code = gstErrorCode(cJsonGetStr(value, "domain"), cJsonGetInt(value, "code", -1), cJsonGetInt(value, "http", 0));
+		eWarning("GstPlayer::handleJsonOutput - GStreamer error %d: %s", e.code, e.message.c_str());
+		mErrorReported = true;
 		recvErrorMessage(e);
 	}
 	else if (!strcmp(key, "GST_MISSING_PLUGIN"))
 	{
 		errorMessage e;
 		char buf[512];
+		/* gstplayer2 names the media type ("caps": video/x-h265) */
+		std::string name = cJsonGetStr(value, "caps");
+		if (name.empty())
+			name = cJsonGetStr(value, "msg");
 		/* TRANSLATORS: %s is the name of the missing GStreamer plugin */
-		snprintf(buf, sizeof(buf), SAPP_TR("GStreamer plugin %s is not available!"), cJsonGetStr(value, "msg").c_str());
+		snprintf(buf, sizeof(buf), SAPP_TR("GStreamer plugin %s is not available!"), name.c_str());
 		e.message = buf;
 		recvErrorMessage(e);
 	}
+	else if (!strcmp(key, "GST_WARNING") || !strcmp(key, "PLAYBACK_REDIRECT"))
+	{
+		/* a problem gstplayer2 worked around (restart, pause), a followed redirect */
+		eDebug("GstPlayer::handleJsonOutput - %s: %s", key, cJsonGetStr(value, !strcmp(key, "GST_WARNING") ? "msg" : "uri").c_str());
+	}
 	else if (!strcmp(key, "PLAYBACK_STOP"))
 	{
-		if (!cJsonGetInt(value, "sts"))
-		{
-			//recvStopped(0);
-			return;
-		}
-		//recvStopped(1);
+		/* the reason of an end that was not "q": eos_fix (no progress for
+		 * 10 s), stop_hang, abort, ctrl-c, opening; the end itself comes
+		 * with the exit of the process */
+		if (cJsonGetInt(value, "eos_fix"))
+			eDebug("GstPlayer::handleJsonOutput - end without EOS at %d ms", cJsonGetInt(value, "ms"));
+		else if (cJsonGetInt(value, "sts"))
+			eDebug("GstPlayer::handleJsonOutput - stopped with sts %d", cJsonGetInt(value, "sts"));
 	}
 	else if (!strcmp(key, "PLAYBACK_CONTINUE"))
 	{
@@ -374,17 +549,18 @@ void GstPlayer::handleJsonOutput(cJSON *json)
 		}
 		recvPaused(1);
 	}
-	else if (!strcmp(key, "PLAYBACK_FASTFORWARD"))
+	else if (!strcmp(key, "PLAYBACK_FASTFORWARD") || !strcmp(key, "PLAYBACK_FASTBACKWARD") || !strcmp(key, "PLAYBACK_SLOWMOTION"))
 	{
-		if (!cJsonGetInt(value, "sts"))
-		{
-		}
+	}
+	else if (!strcmp(key, "PLAYBACK_TRICK_END"))
+	{
+		/* winding reached the start (dir < 0) or the end, as exteplayer3 */
+		recvWindEnd(cJsonGetInt(value, "dir"));
 	}
 	else if (!strcmp(key, "PLAYBACK_SEEK_ABS"))
 	{
 		if (!cJsonGetInt(value, "sts"))
 		{
-			//FIXME
 			recvSeekTo(0, 0);
 			return;
 		}

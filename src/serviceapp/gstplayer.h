@@ -1,5 +1,6 @@
 #ifndef __gstplayer_h
 #define __gstplayer_h
+#include <atomic>
 #include <cstdlib>
 #include <lib/base/eerror.h>
 #include "extplayer.h"
@@ -13,6 +14,8 @@ extern const std::string GST_VIDEO_SINK;
 extern const std::string GST_AUDIO_SINK;
 extern const std::string GST_AUDIO_TRACK_IDX;
 extern const std::string GST_SUBTITLE_ENABLED;
+extern const std::string GST_KEY;
+extern const std::string GST_PLAYBIN3;
 
 class GstPlayerOptions : public IOption
 {
@@ -22,6 +25,13 @@ public:
 
 	int update(const std::string &, const std::string &);
 	void print() const;
+
+	/* what the installed gstplayer2 reported in GSTPLAYER_EXTENDED (the
+	 * plugin detects it at load): it ends with its usage text on an option
+	 * it does not know, so --key and --playbin3 go only to one that has them */
+	int version = 0;       // "version", 0 unknown (an old gstplayer)
+	bool drmKey = false;   // "drmkey": --key kid:key
+	bool playbin3 = false; // "playbin3": --playbin3
 private:
 	SettingMap settingMap;
 };
@@ -29,6 +39,13 @@ private:
 class GstPlayer: public PlayerApp, public BasePlayer
 {
 	GstPlayerOptions mPlayerOptions;
+	/* GSTPLAYER_EXTENDED "version" of the running gstplayer2, before it is
+	 * sent the one the plugin detected; written by the backend thread */
+	std::atomic<int> mVersion{0};
+	// "seekms" in GSTPLAYER_EXTENDED: gf<s.ms>
+	std::atomic<bool> mSeekMs{false};
+	// a fatal GST_ERROR was passed on for this player (backend thread)
+	bool mErrorReported = false;
 	void handleJsonOutput(cJSON* json);
 	void handleProcessStopped(int retval);
 	std::vector<std::string> buildCommand();
@@ -40,6 +57,7 @@ public:
 	int sendKill();
 	int sendPause();
 	int sendResume();
+	int sendFastForward(int speed);
 	int sendUpdateLength();
 	int sendUpdatePosition();
 	int sendUpdateAudioTracksList();
@@ -48,7 +66,9 @@ public:
 	int sendUpdateSubtitleTracksList();
 	int sendUpdateSubtitleTrackCurrent();
 	int sendSubtitleSelectTrack(int trackId);
+	int sendSubtitleDisable();
 	int sendSeekTo(int seconds);
+	int sendSeekToMs(int mseconds);
 	int sendSeekRelative(int seconds);
 };
 #endif
