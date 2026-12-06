@@ -117,6 +117,7 @@ struct PlayerMessage
 		metadataChanged,       // title / artist of a radio stream
 		chaptersChanged,       // the chapters of the input
 		coverAvailable,        // the embedded cover was written (--cover)
+		bufferingChanged,      // fill of the network buffer (gstplayer2 PLAYBACK_BUFFERING)
 	};
 };
 
@@ -171,6 +172,102 @@ struct errorMessage
 	std::string message;
 	errorMessage():code(-1){}
 };
+
+/* FFmpeg's FFERRTAG, the HTTP errors of exteplayer3's FF_ERROR; gstplayer2's
+ * HTTP status is mapped to the same codes */
+#define SAPP_FFERRTAG(a, b, c, d) (-(int)((unsigned)(a) | ((unsigned)(b) << 8) | ((unsigned)(c) << 16) | ((unsigned)(d) << 24)))
+
+
+/* the track fields exteplayer3 (v187/v188) and gstplayer2 (10026 and newer)
+ * both send with the same keys; an older player leaves them out */
+static inline void cJsonReadAudioExtras(cJSON *item, audioStream &a)
+{
+	a.channels = cJsonGetInt(item, "c", a.channels);
+	a.codec_name = cJsonGetStr(item, "d");
+	a.channel_layout = cJsonGetStr(item, "cl");
+	a.title = cJsonGetStr(item, "t");
+	a.sample_rate = cJsonGetInt(item, "sr");
+	a.bitrate = cJsonGetInt(item, "br");
+}
+
+static inline void cJsonReadSubtitleExtras(cJSON *item, subtitleStream &s)
+{
+	s.forced = cJsonGetInt(item, "f", s.forced);
+	s.title = cJsonGetStr(item, "t");
+}
+
+/* "v_c" beyond size, frame rate and scan type */
+static inline void cJsonReadVideoExtras(cJSON *item, videoStream &v)
+{
+	/* "hdr": 0 SDR, 1 HDR10, 2 HLG, 3 other HDR -> sGamma 0 SDR, 2 HDR10, 3 HLG, 1 HDR */
+	int hdr = cJsonGetInt(item, "hdr", -1);
+	if (hdr >= 0 && hdr <= 3)
+	{
+		static const int gamma[] = {0, 2, 3, 1};
+		v.gamma = gamma[hdr];
+	}
+	/* profile@level, bit depth, bit rate, Dolby Vision profile, aspect ratio */
+	v.profile = cJsonGetStr(item, "pr");
+	v.bit_depth = cJsonGetInt(item, "bd");
+	v.bitrate = cJsonGetInt(item, "br");
+	v.dolby_vision = cJsonGetInt(item, "dv");
+	v.sar_num = cJsonGetInt(item, "an");
+	v.sar_den = cJsonGetInt(item, "ad");
+}
+
+/* a subtitle cue "s_a" of exteplayer3 (text or -G picture page) and of
+ * gstplayer2 10037 (-G picture page); dir: the -G directory, empty: off */
+static inline void cJsonReadSubtitleCue(cJSON *value, const std::string &dir, subtitleMessage &s)
+{
+	s.start_ms = cJsonGetInt(value, "s");
+	s.end_ms = cJsonGetInt(value, "e");
+	s.text = cJsonGetStr(value, "t");
+	cJSON *rects = value ? cJSON_GetObjectItem(value, "r") : NULL;
+	if (rects && rects->type == cJSON_Array)
+	{
+		/* graphic subtitle (-G): {"s_a":{"id":3,"s":1000,"e":null,"r":[{"x":..,"y":..,
+		 * "w":..,"h":..,"f":"3_1000_0.png"}]}}, the files are in the -G directory
+		 * (the name is opaque). "e" null: the end is not known, the next page
+		 * ends it (eServiceApp cuts it there), 30 s at most as in the DreamOS
+		 * port. No rectangles: a clear. */
+		s.graphic = true;
+		cJSON *end = cJSON_GetObjectItem(value, "e");
+		if (!end || end->type != cJSON_Number)
+			s.end_ms = s.start_ms + 30000;
+		for (int i = 0; i < cJSON_GetArraySize(rects); i++)
+		{
+			cJSON *r = cJSON_GetArrayItem(rects, i);
+			std::string f = cJsonGetStr(r, "f");
+			/* a file name in the directory, nothing else */
+			if (f.empty() || f.find('/') != std::string::npos || f[0] == '.' || dir.empty())
+				continue;
+			subtitleImage img;
+			img.x = cJsonGetInt(r, "x");
+			img.y = cJsonGetInt(r, "y");
+			img.w = cJsonGetInt(r, "w");
+			img.h = cJsonGetInt(r, "h");
+			img.file = dir + "/" + f;
+			s.images.push_back(img);
+		}
+		if (s.end_ms < s.start_ms)
+			s.end_ms = s.start_ms;
+	}
+	s.duration_ms = s.end_ms - s.start_ms;
+}
+
+/* chapters: {"c_l":[{"id":0,"s":0,"e":4321,"t":"Intro"}, ...]} (ms) */
+static inline void cJsonReadChapters(cJSON *list, std::vector<chapterEntry> &chapters)
+{
+	for (int i = 0; list && i < cJSON_GetArraySize(list); i++)
+	{
+		cJSON *item = cJSON_GetArrayItem(list, i);
+		chapterEntry c;
+		c.start_ms = cJsonGetInt(item, "s");
+		c.end_ms = cJsonGetInt(item, "e");
+		c.title = cJsonGetStr(item, "t");
+		chapters.push_back(c);
+	}
+}
 
 
 class iPlayerSend
@@ -240,6 +337,10 @@ public:
 	virtual void recvCover(const std::string& file){};
 	// compressed bytes of the selected tracks so far (32 bit, wrapping), -1: no such track
 	virtual void recvBitrate(int64_t videoBytes, int64_t audioBytes){};
+	// the bit rate the player measured itself in kbit/s (gstplayer2 BITRATE), -1 unknown
+	virtual void recvBitrateKbps(int videoKbps, int audioKbps){};
+	// fill of the network buffer in percent (gstplayer2 PLAYBACK_BUFFERING)
+	virtual void recvBuffering(int percent){};
 };
 
 
@@ -278,6 +379,8 @@ protected:
 	void recvChapters(std::vector<chapterEntry>& chapters){pCallback->recvChapters(chapters);};
 	void recvCover(const std::string& file){pCallback->recvCover(file);};
 	void recvBitrate(int64_t videoBytes, int64_t audioBytes){pCallback->recvBitrate(videoBytes, audioBytes);};
+	void recvBitrateKbps(int videoKbps, int audioKbps){pCallback->recvBitrateKbps(videoKbps, audioKbps);};
+	void recvBuffering(int percent){pCallback->recvBuffering(percent);};
 	// the player announced the dual mono selection (am<n>)
 	std::atomic<bool> mCanSelectChannel{false};
 	// the player announced "forcedonly" (so1 / so0)
@@ -350,6 +453,7 @@ class PlayerBackend: public sigc::trackable, public eThread, public eMainloop, p
 			coverAvailable,
 			tSubtitleForcedOnly,
 			tPositionInterval,
+			bufferingChanged,
 		};
 		Message(int type)
 			:type(type), dataInt(0) {}
@@ -384,6 +488,8 @@ class PlayerBackend: public sigc::trackable, public eThread, public eMainloop, p
 	unsigned int mBitrateCheckCounter;
 	int64_t mBitrateLastMs, mBitrateLastVideoBytes, mBitrateLastAudioBytes;
 	std::atomic<int> mVideoKbps, mAudioKbps;
+	// fill of the network buffer in percent, -1: the player does not report it
+	std::atomic<int> mBufferPercent;
 
 	eFixedMessagePump<Message> mMessageMain, mMessageThread;
 	ePtr<eTimer> mTimer;
@@ -486,6 +592,16 @@ class PlayerBackend: public sigc::trackable, public eThread, public eMainloop, p
 	}
 	void recvCover(const std::string& file){ if (!file.empty()) mMessageMain.send(Message(Message::coverAvailable)); }
 	void recvBitrate(int64_t videoBytes, int64_t audioBytes);
+	void recvBitrateKbps(int videoKbps, int audioKbps){
+		mVideoKbps = videoKbps;
+		mAudioKbps = audioKbps;
+	}
+	void recvBuffering(int percent){
+		if (percent < 0 || percent > 100)
+			return;
+		mBufferPercent = percent;
+		mMessageMain.send(Message(Message::bufferingChanged));
+	}
 
 public:
 	PlayerBackend(BasePlayer* extplayer):
@@ -504,6 +620,7 @@ public:
 		mBitrateLastAudioBytes(-1),
 		mVideoKbps(-1),
 		mAudioKbps(-1),
+		mBufferPercent(-1),
 		mMessageMain(eApp, 1, "extplayer"),
 		mMessageThread(this, 1, "extplayer"),
 		mTimerDelay(500), // updated play position timer, see setPositionInterval
@@ -586,6 +703,9 @@ public:
 	 * the player does not report its byte counters */
 	int getVideoBitrate() const { return mVideoKbps; }
 	int getAudioBitrate() const { return mAudioKbps; }
+	/* fill of the network buffer in percent, -1 when the player does not
+	 * report it (exteplayer3, gstplayer before 10026) */
+	int getBufferPercent() const { return mBufferPercent; }
 	int getSubtitles(std::queue<subtitleMessage>&);
 	/* how often the play position is polled: 500 ms by default (the GUI's
 	 * seek bar), 100 ms while subtitles are shown (their timing) */

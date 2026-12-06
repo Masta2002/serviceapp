@@ -41,7 +41,10 @@ struct subtitleMessage
     std::string text;
     bool graphic; /* a graphic page: images instead of text, none = clear the screen */
     std::vector<subtitleImage> images;
-    subtitleMessage(): start_ms(0), duration_ms(0), end_ms(0), graphic(false){};
+    /* not a cue: the player reset its subtitle output here (seek, track
+     * switch), in the order of the cues around it */
+    bool flush;
+    subtitleMessage(): start_ms(0), duration_ms(0), end_ms(0), graphic(false), flush(false){};
 };
 
 // endtime, message

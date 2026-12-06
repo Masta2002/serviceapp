@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: serviceapp\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-27 02:02+0100\n"
+"POT-Creation-Date: 2026-11-27 23:17+0100\n"
 "PO-Revision-Date: 2024-11-08 10:24+0000\n"
 "Last-Translator: pololoko111 <www.sat-4-all.com>\n"
 "Language-Team: \n"
@@ -163,6 +163,9 @@ msgstr "Nie"
 msgid "Offer only the default audio track of a HLS stream instead of all of its languages."
 msgstr "Oferuj tylko domyślną ścieżkę dźwiękową strumienia HLS zamiast wszystkich jego języków."
 
+msgid "Play with GStreamer's playbin3 instead of playbin. playbin is the default and plays HLS and DASH more reliably, playbin3 can help with some files."
+msgstr ""
+
 msgid "Play with ServiceExtEplayer3"
 msgstr "Odtwarzaj z ExtePlayer3"
 
@@ -270,6 +273,9 @@ msgstr "Włącz eksplorator, aby pobierać strumienie o różnej jakości z list
 
 msgid "Turn on the embedded subtitles support."
 msgstr "Włącz obsługę osadzonych napisów."
+
+msgid "Use playbin3"
+msgstr ""
 
 msgid "Variant of a HLS or DASH stream the player picks: Auto and Highest play the best one, Lowest the smallest."
 msgstr "Wariant strumienia HLS lub DASH wybierany przez odtwarzacz: Auto i Najwyższa odtwarzają najlepszy, Najniższa najmniejszy."

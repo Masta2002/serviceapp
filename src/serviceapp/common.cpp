@@ -6,6 +6,7 @@
 #include <stdint.h>
 #include <string>
 #include <sys/stat.h>
+#include <unistd.h>
 #include <vector>
 
 #include "common.h"
@@ -434,3 +435,79 @@ HeaderMap getHeaders(const std::string& url)
     return headers;
 }
 
+
+bool isValidKeyList(const std::string &list)
+{
+    /* kid:key pairs separated by "," or ";": hex digits, dashes (UUID form)
+     * and base64 characters, nothing else goes to the player */
+    if (list.empty())
+        return false;
+    for (size_t i = 0; i < list.size(); i++)
+    {
+        unsigned char c = (unsigned char)list[i];
+        if (!(isalnum(c) || c == ':' || c == ',' || c == ';' || c == '-' || c == '_' || c == '+' || c == '/' || c == '='))
+            return false;
+    }
+    return true;
+}
+
+void appendKeyListArgs(std::vector<std::string> &args, const std::string &option, const std::string &list)
+{
+    size_t start = 0;
+    while (start <= list.size())
+    {
+        size_t end = list.find_first_of(",;", start);
+        if (end == std::string::npos)
+            end = list.size();
+        if (end > start)
+        {
+            args.push_back(option);
+            args.push_back(list.substr(start, end - start));
+        }
+        start = end + 1;
+    }
+}
+
+void clearGraphicSubDir(const std::string &dir, bool remove)
+{
+    DIR *d = opendir(dir.c_str());
+    if (d)
+    {
+        struct dirent *e;
+        while ((e = readdir(d)) != NULL)
+        {
+            std::string n(e->d_name);
+            if (n == "." || n == "..")
+                continue;
+            unlink((dir + "/" + n).c_str()); /* the .png pages and their .tmp while written */
+        }
+        closedir(d);
+    }
+    if (remove)
+        rmdir(dir.c_str());
+}
+
+bool prepareGraphicSubDir(const std::string &base, std::string &dir)
+{
+    /* only below /tmp (RAM), the directory is emptied; the characters
+     * gstplayer2 takes for -G (exteplayer3 takes any) */
+    bool ok = base.compare(0, 5, "/tmp/") == 0 && base.find("..") == std::string::npos;
+    for (size_t i = 0; ok && i < base.size(); i++)
+    {
+        unsigned char c = (unsigned char)base[i];
+        ok = isalnum(c) || c == '/' || c == '.' || c == '_' || c == '-' || c == '+';
+    }
+    if (!ok)
+        return false;
+    if (dir.empty())
+    {
+        /* one counter for every player: an exteplayer3 and a gstplayer2
+         * that run at the same time (zap) never share a directory */
+        static unsigned int instance = 0;
+        dir = base + "/" + std::to_string(++instance);
+    }
+    mkdir(base.c_str(), 0755);
+    mkdir(dir.c_str(), 0755);
+    clearGraphicSubDir(dir, false);
+    return true;
+}

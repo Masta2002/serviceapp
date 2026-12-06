@@ -766,6 +766,9 @@ void PlayerBackend::gotMessage(const PlayerBackend::Message& message)
 		case Message::coverAvailable:
 			gotPlayerMessage(PlayerMessage::coverAvailable);
 			break;
+		case Message::bufferingChanged:
+			gotPlayerMessage(PlayerMessage::bufferingChanged);
+			break;
 		case Message::tGetLength:
 			if(mDebug)
 				eDebug("PlayerBackend::gotMessage - tGetLength");
@@ -1057,6 +1060,13 @@ void PlayerBackend::recvSubtitleFlush()
 				unlink(images[i].file.c_str());
 			mSubtitles.pop();
 		}
+		/* the flush goes into the queue: a subtitleAvailable of an older cue,
+		 * still waiting in the main thread, pulled the cues after the flush
+		 * before the flush message came and they were dropped with the old
+		 * ones (box test: the first PGS page after a track switch missing) */
+		subtitleMessage flush;
+		flush.flush = true;
+		mSubtitles.push(flush);
 	}
 	mMessageMain.send(Message(Message::subtitleFlush));
 }

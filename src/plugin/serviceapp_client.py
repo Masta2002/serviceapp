@@ -82,14 +82,23 @@ def setServiceAppSettings(settingId, HLSExplorer, autoSelectStream, connectionSp
 	)
 
 
-def setGstreamerPlayerSettings(settingId, videoSink, audioSink, subtitleEnabled, bufferSize, bufferDuration):
+def setGstreamerPlayerSettings(settingId, videoSink, audioSink, subtitleEnabled, bufferSize, bufferDuration, version=0, drmKey=False, canPlaybin3=False, usePlaybin3=False, graphicSubDir=None):
+	# version, drmKey, canPlaybin3: GSTPLAYER_EXTENDED of the installed gstplayer2 ("version",
+	# "drmkey", "playbin3"); an option goes only to a player that reports it
+	# usePlaybin3: play with playbin3 (only with canPlaybin3)
+	# graphicSubDir: picture subtitles (PGS, DVB, VobSub) as PNG files below it ("gsub", 10037), None: off
 	return serviceapp.gstplayer_set_setting(
 		settingId,
 		videoSink,
 		audioSink,
 		subtitleEnabled,
 		bufferSize,
-		bufferDuration
+		bufferDuration,
+		int(version or 0),
+		bool(drmKey),
+		bool(canPlaybin3),
+		bool(usePlaybin3),
+		graphicSubDir or None
 	)
 
 

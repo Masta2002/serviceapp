@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: ServiceApp\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-27 02:02+0100\n"
+"POT-Creation-Date: 2026-11-27 23:17+0100\n"
 "PO-Revision-Date: 2026-11-27 00:12+0100\n"
 "Last-Translator: \n"
 "Language-Team: none\n"
@@ -161,6 +161,9 @@ msgstr "Ne"
 msgid "Offer only the default audio track of a HLS stream instead of all of its languages."
 msgstr "Ponudi samo zadani audio zapis HLS streama umjesto svih njegovih jezika."
 
+msgid "Play with GStreamer's playbin3 instead of playbin. playbin is the default and plays HLS and DASH more reliably, playbin3 can help with some files."
+msgstr ""
+
 msgid "Play with ServiceExtEplayer3"
 msgstr "Reprodukuj sa ServiceExtEplayer3"
 
@@ -268,6 +271,9 @@ msgstr "Uključi explorer koji preuzima streamove različitog kvaliteta sa HLS l
 
 msgid "Turn on the embedded subtitles support."
 msgstr "Uključi podršku za ugrađene titlove."
+
+msgid "Use playbin3"
+msgstr ""
 
 msgid "Variant of a HLS or DASH stream the player picks: Auto and Highest play the best one, Lowest the smallest."
 msgstr "Varijanta HLS ili DASH streama koju plejer bira: Automatski i Najviši reprodukuju najbolju, Najniži najmanju."

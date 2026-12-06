@@ -236,7 +236,16 @@ RESULT eServiceFactoryApp::record(const eServiceReference& ref, ePtr<iRecordable
 }
 
 
+DEFINE_REF(eServiceAppBufferInfo);
+
 DEFINE_REF(eServiceApp);
+
+ePtr<iStreamBufferInfo> eServiceApp::getBufferCharge() {
+	int percent = player ? player->getBufferPercent() : -1;
+	if (percent < 0)
+		return 0;
+	return new eServiceAppBufferInfo(percent);
+}
 
 eServiceApp::eServiceApp(eServiceReference ref)
 	: m_ref(ref), m_subservices_checked(false), m_resolve_uri("resolve://"), m_event_started(false), m_paused(false), m_debug(false), m_framerate(-1),
@@ -276,6 +285,8 @@ eServiceApp::eServiceApp(eServiceReference ref)
 	m_decoder_video = false;
 	m_decoder_video_timer = eTimer::create(eApp);
 	CONNECT(m_decoder_video_timer->timeout, eServiceApp::checkDecoderVideo);
+	m_buffering_timer = eTimer::create(eApp);
+	CONNECT(m_buffering_timer->timeout, eServiceApp::checkBufferingDone);
 	m_live_reconnects = 0;
 	m_player_start_time = 0;
 	m_player_started = false;
@@ -316,6 +327,7 @@ eServiceApp::~eServiceApp() {
 		m_subtitle_widget->destroy();
 	m_subtitle_widget = 0;
 	m_decoder_video_timer->stop();
+	m_buffering_timer->stop();
 	m_live_reconnect_timer->stop();
 	m_live_check_timer->stop();
 #ifdef HAVE_EPG
@@ -548,6 +560,20 @@ void eServiceApp::pullSubtitles() {
 void eServiceApp::addSubtitles(std::queue<subtitleMessage>& pulled) {
 	while (!pulled.empty()) {
 		subtitleMessage sub = pulled.front();
+		if (sub.flush) {
+			/* seek or track switch: cues of the old position must not come
+			 * back. A graphic cue after the flush may have a file of the same
+			 * name as an old one (exteplayer3: <track>_<start>_<n>.png) */
+			pulled.pop();
+			std::set<std::string> keep;
+			std::queue<subtitleMessage> check(pulled);
+			for (; !check.empty(); check.pop())
+				for (size_t i = 0; i < check.front().images.size(); i++)
+					keep.insert(check.front().images[i].file);
+			m_prev_subtitle_message = NULL;
+			clearEmbeddedSubtitlePages(true, &keep);
+			continue;
+		}
 		if (sub.graphic)
 			addGraphicSubtitle(sub);
 		else
@@ -952,6 +978,31 @@ void eServiceApp::checkDecoderVideo() {
 		m_decoder_video_timer->start(2000, true);
 }
 
+void eServiceApp::setBufferingDone() {
+	m_buffering_timer->stop();
+	if (m_buffering_done)
+		return;
+	m_buffering_done = true;
+#ifdef HAVE_EV_GSTREAMER_PLAY_STARTED
+	m_event((iPlayableService*)this, evGstreamerPlayStarted);
+#endif
+}
+
+/* no report of 100 % 2 s after one below it: the playback runs when the
+ * position moved by half a second since then (a stalled start does not) */
+void eServiceApp::checkBufferingDone() {
+	if (m_buffering_done)
+		return;
+	pts_t position = -1;
+	if (getPlayPosition(position) >= 0 && m_buffering_position >= 0 && position - m_buffering_position >= 45000) {
+		eDebug("eServiceApp::checkBufferingDone - plays without a buffer report of 100%%: indicator off");
+		setBufferingDone();
+		return;
+	}
+	m_buffering_position = position;
+	m_buffering_timer->start(2000, true);
+}
+
 void eServiceApp::signalEventUpdatedInfo() {
 	if (m_debug)
 		eDebug("eServiceApp::signalEventUpdatedInfo");
@@ -1189,24 +1240,12 @@ void eServiceApp::gotExtPlayerMessage(int message) {
 				discardQueuedSubtitles();
 			break;
 		case PlayerMessage::subtitleFlush:
-			/* seek or track switch: cues of the old position must not come back */
-			if (m_selected_subtitle_track && isEmbeddedTrack(*m_selected_subtitle_track)) {
-				/* cues still queued came after the flush (the player thread dropped
-				 * the older ones): they are for the new position, and a graphic one
-				 * may have a file of the same name as an old cue */
-				std::queue<subtitleMessage> pulled;
-				player->getSubtitles(pulled);
-				std::set<std::string> keep;
-				std::queue<subtitleMessage> check(pulled);
-				for (; !check.empty(); check.pop())
-					for (size_t i = 0; i < check.front().images.size(); i++)
-						keep.insert(check.front().images[i].file);
-				m_prev_subtitle_message = NULL;
-				clearEmbeddedSubtitlePages(true, &keep);
-				addSubtitles(pulled);
-				if (!m_embedded_subtitle_pages.empty())
-					m_subtitle_sync_timer->start(1, true);
-			}
+			/* seek or track switch: the flush is in the queue between the cues
+			 * (addSubtitles), an earlier subtitleAvailable may have taken it */
+			if (m_selected_subtitle_track && isEmbeddedTrack(*m_selected_subtitle_track))
+				pullSubtitles();
+			else
+				discardQueuedSubtitles();
 			break;
 		case PlayerMessage::subtitleTracksChanged:
 			/* closed captions (CC1) showed up: the subtitle list is new */
@@ -1240,6 +1279,28 @@ void eServiceApp::gotExtPlayerMessage(int message) {
 			 * what servicemp3 of openATV sends and the MediaPlayer shows */
 			m_event((iPlayableService*)this, evUpdateIDv3Cover);
 			break;
+		case PlayerMessage::bufferingChanged: {
+			/* gstplayer2: the fill of the network buffer (sBuffer); the
+			 * InfoBar shows "Buffering n%" from evStart on until
+			 * evGstreamerPlayStarted, which servicemp3 sends when it plays */
+			int percent = player->getBufferPercent();
+			if (m_debug)
+				eDebug("eServiceApp::gotExtPlayerMessage - buffering %d%%", percent);
+			m_event((iPlayableService*)this, evBuffering);
+#ifdef HAVE_EV_GSTREAMER_PLAY_STARTED
+			if (!m_buffering_done) {
+				if (percent >= 100) {
+					setBufferingDone();
+				} else if (percent >= 0) {
+					/* the next report or a moving position ends it */
+					m_buffering_position = -1;
+					getPlayPosition(m_buffering_position);
+					m_buffering_timer->start(2000, true);
+				}
+			}
+#endif
+			break;
+		}
 		default:
 			if (m_debug)
 				eDebug("eServiceApp::gotExtPlayerMessage - unhandled message");
@@ -1355,6 +1416,7 @@ RESULT eServiceApp::stop() {
 	/* a master playlist still being read must not start the player later */
 	cancelSubservicesExplorer();
 	m_decoder_video_timer->stop();
+	m_buffering_timer->stop();
 	player->stop();
 	/* graphic subtitles: the files of the pages left (the player removes its
 	 * directory when it has ended); also pages of a track that was switched
@@ -1393,9 +1455,6 @@ bool eServiceApp::isLiveStream() {
 		return m_live_reconnects > 0;
 	return player->lengthMs() <= 0;
 }
-
-/* FFmpeg's FFERRTAG, the HTTP errors of FF_ERROR */
-#define SAPP_FFERRTAG(a, b, c, d) (-(int)((unsigned)(a) | ((unsigned)(b) << 8) | ((unsigned)(c) << 16) | ((unsigned)(d) << 24)))
 
 bool eServiceApp::isPermanentPlayerError() {
 	/* a reconnect does not help: the player does not take its options, the
@@ -1517,8 +1576,9 @@ RESULT eServiceApp::getLength(pts_t& pts) {
 RESULT eServiceApp::seekTo(pts_t to) {
 	eDebug("eServiceApp::seekTo - position = %lld", to);
 	pts_t length;
-	if (to == -1 && player->canWind() && getLength(length) == 0 && length > 90000) {
-		/* winding reached the end: a second before it */
+	if (to == -1 && getLength(length) == 0 && length > 90000) {
+		/* winding reached the end (evEOF while seeking, InfoBarSeek): a
+		 * second before it, for every player - 0 would start the film again */
 		to = length - 90000;
 	} else if (to < 0) {
 		to = 0;
@@ -2235,8 +2295,12 @@ int eServiceApp::getInfo(int w) {
 		case sTagSerial:
 		case sTagEncoderVersion:
 		case sTagCRC:
-		case sBuffer:
 			return resNA;
+		case sBuffer: {
+			/* gstplayer2 reports it (PLAYBACK_BUFFERING), the others not */
+			int percent = player->getBufferPercent();
+			return percent >= 0 ? percent : resNA;
+		}
 		case sVideoType: {
 			videoStream v;
 			if (!player->videoGetTrackInfo(v, 0)) {
@@ -2734,8 +2798,15 @@ static PyObject* gstplayer_set_setting(PyObject* self, PyObject* args) {
 	char *audioSink, *videoSink;
 	bool subtitlesEnable;
 	long bufferSize, bufferDuration;
+	/* optional: GSTPLAYER_EXTENDED of the installed gstplayer2, as the plugin
+	 * detected it; an option goes only to a player that reports it */
+	int version = 0;
+	bool drmKey = false;       /* "drmkey": --key */
+	bool canPlaybin3 = false;  /* "playbin3": --playbin3 */
+	bool usePlaybin3 = false;  /* the setting: play with playbin3 */
+	const char *graphicSubDir = NULL; /* "gsub" (10037): picture subtitles as PNG files there, None or "" off */
 
-	if (!PyArg_ParseTuple(args, "issbll", &settingId, &videoSink, &audioSink, &subtitlesEnable, &bufferSize, &bufferDuration))
+	if (!PyArg_ParseTuple(args, "issbll|ibbbz", &settingId, &videoSink, &audioSink, &subtitlesEnable, &bufferSize, &bufferDuration, &version, &drmKey, &canPlaybin3, &usePlaybin3, &graphicSubDir))
 		return NULL;
 
 	GstPlayerOptions* options = NULL;
@@ -2763,6 +2834,18 @@ static PyObject* gstplayer_set_setting(PyObject* self, PyObject* args) {
 		options->GetSettingMap()[GST_SUBTITLE_ENABLED].setValue(subtitlesEnable);
 		options->GetSettingMap()[GST_BUFFER_SIZE].setValue(bufferSize);
 		options->GetSettingMap()[GST_BUFFER_DURATION].setValue(bufferDuration);
+		options->version = version;
+		options->drmKey = drmKey;
+		options->playbin3 = canPlaybin3;
+		if (canPlaybin3 && usePlaybin3)
+			options->GetSettingMap()[GST_PLAYBIN3].setValue(1);
+		else
+			options->GetSettingMap()[GST_PLAYBIN3] = SettingEntry("--playbin3", "bool"); /* not set */
+		options->gsub = graphicSubDir && *graphicSubDir;
+		if (options->gsub)
+			options->GetSettingMap()[GST_GRAPHIC_SUBS].setValue(std::string(graphicSubDir));
+		else
+			options->GetSettingMap()[GST_GRAPHIC_SUBS] = SettingEntry("-G", "subdir"); /* not set */
 	}
 	return Py_BuildValue("b", ret);
 }
@@ -2906,13 +2989,20 @@ static PyMethodDef serviceappMethods[] = {
 	{"servicemp3_exteplayer3_enable", servicemp3_exteplayer3_enable, METH_NOARGS, "use ffmpeg based extplayer3, when servicemp3 is replaced by serviceapp"},
 	{"servicemp3_gstplayer_enable", servicemp3_gstplayer_enable, METH_NOARGS, "use gstreamer based player, when servicemp3 is replaced by serviceapp"},
 	{"gstplayer_set_setting", gstplayer_set_setting, METH_VARARGS,
-	 "set gstreamer player settings (setting_id, videoSink, audioSink, subtitlesEnabled, bufferSize, bufferDuration\n\n"
+	 "set gstreamer player settings (setting_id, videoSink, audioSink, subtitlesEnabled, bufferSize, bufferDuration"
+	 "[, version, drmKey, canPlaybin3, usePlaybin3, graphicSubDir])\n\n"
 	 " setting_id - (0 - servicemp3, 1 - servicegst, 2 - serviceextep3, 3 - user)\n"
 	 " videoSink - (dvbvideosink, dvbvideosinkexp, ...)\n"
 	 " audioSink - (dvbaudiosink, dvbaudiosinkexp, ...)\n"
 	 " subtitleEnable - (True, False)\n"
 	 " bufferSize - in kilobytes\n"
-	 " bufferDuration - in seconds\n"},
+	 " bufferDuration - in seconds\n"
+	 " optional, from GSTPLAYER_EXTENDED of the installed gstplayer2:\n"
+	 " version - its version (0 unknown)\n"
+	 " drmKey - it takes --key (True, False; \"drmkey\")\n"
+	 " canPlaybin3 - it takes --playbin3 (True, False; \"playbin3\")\n"
+	 " usePlaybin3 - play with playbin3 (True, False; only with canPlaybin3)\n"
+	 " graphicSubDir - picture subtitles as PNG files below this /tmp directory (None or \"\" off; \"gsub\", 10037)\n"},
 	{"exteplayer3_set_setting", exteplayer3_set_setting, METH_VARARGS,
 	 "set exteplayer3 settings (setting_id, aacSwDecoding, dtsSwDecoding, wmaSwDecoding, lpcmInjection, downmix, ac3SwDecoding, eac3SwDecoding, mp3SwDecoding, rtmpProtocol"
 	 "[, dtsAc3, truehdAc3, heaacAacLc, dtsEac3, truehdEac3, hlsQuality, hlsDefaultAudio, coverPath, graphicSubDir])\n\n"
