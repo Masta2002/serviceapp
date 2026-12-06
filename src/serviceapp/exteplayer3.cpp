@@ -157,15 +157,7 @@ int ExtEplayer3Options::update(const std::string &key, const std::string &val)
 		}
 		else if (entry.getType() == "keylist")
 		{
-			/* kid:key pairs separated by "," or ";": hex digits, dashes (UUID
-			 * form) and base64 characters, nothing else goes to the player */
-			bool ok = !val.empty();
-			for (size_t i = 0; ok && i < val.size(); i++)
-			{
-				char c = val[i];
-				ok = isalnum((unsigned char)c) || c == ':' || c == ',' || c == ';' || c == '-' || c == '_' || c == '+' || c == '/' || c == '=';
-			}
-			if (ok)
+			if (isValidKeyList(val))
 				entry.setValue(val);
 			else
 			{
@@ -330,22 +322,7 @@ std::vector<std::string> ExtEplayer3::buildCommand()
 			args.push_back(i->second.getValue());
 		}
 		if (i->second.getType() == "keylist")
-		{
-			std::string list = i->second.getValue();
-			size_t start = 0;
-			while (start <= list.size())
-			{
-				size_t end = list.find_first_of(",;", start);
-				if (end == std::string::npos)
-					end = list.size();
-				if (end > start)
-				{
-					args.push_back(i->second.getAppArg());
-					args.push_back(list.substr(start, end - start));
-				}
-				start = end + 1;
-			}
-		}
+			appendKeyListArgs(args, i->second.getAppArg(), i->second.getValue());
 		if (i->second.getType() == "int" || i->second.getType() == "string")
 		{
             args.push_back(i->second.getAppArg()); //add arg name to list of args
@@ -554,23 +531,6 @@ void ExtEplayer3::handleProcessStopped(int retval)
 	recvStopped(retval);
 }
 
-/* fields that only newer exteplayer3 versions send */
-static void readAudioExtras(cJSON *item, audioStream &a)
-{
-	a.channels = cJsonGetInt(item, "c", a.channels);
-	a.codec_name = cJsonGetStr(item, "d");
-	a.channel_layout = cJsonGetStr(item, "cl");
-	a.title = cJsonGetStr(item, "t");
-	a.sample_rate = cJsonGetInt(item, "sr");
-	a.bitrate = cJsonGetInt(item, "br");
-}
-
-static void readSubtitleExtras(cJSON *item, subtitleStream &s)
-{
-	s.forced = cJsonGetInt(item, "f", s.forced);
-	s.title = cJsonGetStr(item, "t");
-}
-
 /* "f" of "v_e" is the frame rate as the video driver reports it: frames per
  * 1000 s like "f" of "v_c" (DVB API). A driver that reports plain frames per
  * second is brought to the same unit. */
@@ -611,20 +571,8 @@ void ExtEplayer3::handleJsonOutput(cJSON *json)
 		{
 			v.progressive = progressive->valueint;
 		}
-		/* exteplayer3: 0 SDR, 1 HDR10, 2 HLG, 3 other HDR */
-		int hdr = cJsonGetInt(value, "hdr", -1);
-		if (hdr >= 0 && hdr <= 3)
-		{
-			static const int gamma[] = {0, 2, 3, 1};
-			v.gamma = gamma[hdr];
-		}
-		/* exteplayer3 187: profile@level, bit depth, bit rate, Dolby Vision profile */
-		v.profile = cJsonGetStr(value, "pr");
-		v.bit_depth = cJsonGetInt(value, "bd");
-		v.bitrate = cJsonGetInt(value, "br");
-		v.dolby_vision = cJsonGetInt(value, "dv");
-		v.sar_num = cJsonGetInt(value, "an");
-		v.sar_den = cJsonGetInt(value, "ad");
+		/* exteplayer3 187: HDR, profile@level, bit depth, bit rate, Dolby Vision, aspect */
+		cJsonReadVideoExtras(value, v);
 		if (v.id >= 0 && (v.width <= 0 || v.height <= 0))
 		{
 			/* live TS, HLS: FFmpeg has not seen the picture, "w" and "h"
@@ -694,7 +642,7 @@ void ExtEplayer3::handleJsonOutput(cJSON *json)
 		a.id = cJsonGetInt(value, "id");
 		a.description = cJsonGetStr(value, "e");
 		a.language_code = cJsonGetStr(value, "n");
-		readAudioExtras(value, a);
+		cJsonReadAudioExtras(value, a);
 		recvAudioTrackCurrent(0, a);
 	}
 	else if (!strcmp(key, "a_added"))
@@ -712,7 +660,7 @@ void ExtEplayer3::handleJsonOutput(cJSON *json)
 			a.id = cJsonGetInt(subitem, "id");
 			a.description = cJsonGetStr(subitem, "e");
 			a.language_code = cJsonGetStr(subitem, "n");
-			readAudioExtras(subitem, a);
+			cJsonReadAudioExtras(subitem, a);
 			streams.push_back(a);
 		}
 		recvAudioTracksList(0, streams);
@@ -733,7 +681,7 @@ void ExtEplayer3::handleJsonOutput(cJSON *json)
 		s.id = cJsonGetInt(value, "id");
 		s.description = cJsonGetStr(value, "e");
 		s.language_code = cJsonGetStr(value, "n");
-		readSubtitleExtras(value, s);
+		cJsonReadSubtitleExtras(value, s);
 		recvSubtitleTrackCurrent(0, s);
 	}
 	else if (!strcmp(key, "s_l"))
@@ -746,7 +694,7 @@ void ExtEplayer3::handleJsonOutput(cJSON *json)
 			s.id = cJsonGetInt(subitem, "id");
 			s.description = cJsonGetStr(subitem, "e");
 			s.language_code = cJsonGetStr(subitem, "n");
-			readSubtitleExtras(subitem, s);
+			cJsonReadSubtitleExtras(subitem, s);
 			streams.push_back(s);
 		}
 		recvSubtitleTracksList(0, streams);
@@ -873,17 +821,8 @@ void ExtEplayer3::handleJsonOutput(cJSON *json)
 	}
 	else if (!strcmp(key, "c_l"))
 	{
-		/* chapters: {"c_l":[{"id":0,"s":0,"e":4321,"t":"Intro"}, ...]} (ms) */
 		std::vector<chapterEntry> chapters;
-		for (int i = 0; value && i < cJSON_GetArraySize(value); i++)
-		{
-			cJSON *item = cJSON_GetArrayItem(value, i);
-			chapterEntry c;
-			c.start_ms = cJsonGetInt(item, "s");
-			c.end_ms = cJsonGetInt(item, "e");
-			c.title = cJsonGetStr(item, "t");
-			chapters.push_back(c);
-		}
+		cJsonReadChapters(value, chapters);
 		recvChapters(chapters);
 	}
 	else if (!strcmp(key, "cover"))

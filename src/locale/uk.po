@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: ServiceApp / enigma2\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-27 02:02+0100\n"
+"POT-Creation-Date: 2026-11-27 23:17+0100\n"
 "PO-Revision-Date: 2019-08-18 15:16+0300\n"
 "Last-Translator: kvinto <kvinto@rambler.ru>\n"
 "Language-Team: gisclub.tv <http://gisclub.tv/>\n"
@@ -157,6 +157,9 @@ msgstr "Ні"
 msgid "Offer only the default audio track of a HLS stream instead of all of its languages."
 msgstr "Пропонувати лише звукову доріжку HLS-потоку за замовчуванням замість усіх його мов."
 
+msgid "Play with GStreamer's playbin3 instead of playbin. playbin is the default and plays HLS and DASH more reliably, playbin3 can help with some files."
+msgstr ""
+
 msgid "Play with ServiceExtEplayer3"
 msgstr "Програвати в ServiceExtEplayer3"
 
@@ -264,6 +267,9 @@ msgstr "Вмикає провідник для витягання потоків
 
 msgid "Turn on the embedded subtitles support."
 msgstr "Вмикає підтримку вбудованих субтитрів."
+
+msgid "Use playbin3"
+msgstr ""
 
 msgid "Variant of a HLS or DASH stream the player picks: Auto and Highest play the best one, Lowest the smallest."
 msgstr "Варіант потоку HLS або DASH, який вибирає програвач: Авто і Найвища — найкращий, Найнижча — найменший."

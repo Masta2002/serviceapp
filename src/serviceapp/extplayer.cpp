@@ -766,6 +766,9 @@ void PlayerBackend::gotMessage(const PlayerBackend::Message& message)
 		case Message::coverAvailable:
 			gotPlayerMessage(PlayerMessage::coverAvailable);
 			break;
+		case Message::bufferingChanged:
+			gotPlayerMessage(PlayerMessage::bufferingChanged);
+			break;
 		case Message::tGetLength:
 			if(mDebug)
 				eDebug("PlayerBackend::gotMessage - tGetLength");

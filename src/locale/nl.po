@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-27 02:02+0100\n"
+"POT-Creation-Date: 2026-11-27 23:17+0100\n"
 "PO-Revision-Date: 2020-06-01 00:24+0200\n"
 "Last-Translator: Frenske <voorzitter@openpli.org>\n"
 "Language-Team: DUTCH <translators@openpli.org>\n"
@@ -161,6 +161,9 @@ msgstr "Nee"
 msgid "Offer only the default audio track of a HLS stream instead of all of its languages."
 msgstr "Alleen het standaard geluidsspoor van een HLS-stream aanbieden in plaats van al zijn talen."
 
+msgid "Play with GStreamer's playbin3 instead of playbin. playbin is the default and plays HLS and DASH more reliably, playbin3 can help with some files."
+msgstr ""
+
 msgid "Play with ServiceExtEplayer3"
 msgstr "Speel af met de ServiceExtEplayer3"
 
@@ -274,6 +277,9 @@ msgstr "Indien geactiveerd, dan schakelt u Explorer in om verschillende kwalitei
 
 msgid "Turn on the embedded subtitles support."
 msgstr "Indien geactiveerd, dan activeert u de ondersteuning van ingebakken ondertitels."
+
+msgid "Use playbin3"
+msgstr ""
 
 msgid "Variant of a HLS or DASH stream the player picks: Auto and Highest play the best one, Lowest the smallest."
 msgstr "Variant van een HLS- of DASH-stream die de speler kiest: Auto en Hoogste spelen de beste, Laagste de kleinste."

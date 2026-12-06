@@ -434,3 +434,35 @@ HeaderMap getHeaders(const std::string& url)
     return headers;
 }
 
+
+bool isValidKeyList(const std::string &list)
+{
+    /* kid:key pairs separated by "," or ";": hex digits, dashes (UUID form)
+     * and base64 characters, nothing else goes to the player */
+    if (list.empty())
+        return false;
+    for (size_t i = 0; i < list.size(); i++)
+    {
+        unsigned char c = (unsigned char)list[i];
+        if (!(isalnum(c) || c == ':' || c == ',' || c == ';' || c == '-' || c == '_' || c == '+' || c == '/' || c == '='))
+            return false;
+    }
+    return true;
+}
+
+void appendKeyListArgs(std::vector<std::string> &args, const std::string &option, const std::string &list)
+{
+    size_t start = 0;
+    while (start <= list.size())
+    {
+        size_t end = list.find_first_of(",;", start);
+        if (end == std::string::npos)
+            end = list.size();
+        if (end > start)
+        {
+            args.push_back(option);
+            args.push_back(list.substr(start, end - start));
+        }
+        start = end + 1;
+    }
+}

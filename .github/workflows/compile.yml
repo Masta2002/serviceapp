@@ -45,7 +45,7 @@ jobs:
 
     - name: Compile
       run: |
-        FLAGS="-std=gnu++20 -fsyntax-only -Wall -Wno-unused -DDEBUG -DHAVE_EPG -DOPENPLI_ISERVICE_VERSION=2 \
+        FLAGS="-std=gnu++20 -fsyntax-only -Wall -Wno-unused -DDEBUG -DHAVE_EPG -DOPENPLI_ISERVICE_VERSION=2 -DHAVE_EV_GSTREAMER_PLAY_STARTED \
           $(python3-config --includes) -include Python.h \
           $(pkg-config --cflags sigc++-3.0 uchardet openssl freetype2 fribidi) \
           -Ie2 -Ie2/include -Idvbsi/include -Isrc/serviceapp"

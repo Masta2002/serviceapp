@@ -110,6 +110,11 @@ HeaderMap getHeaders(const std::string& url);
  * plusAsSpace for form encoding (the header fragment), not for URL parts
  * such as the user info */
 bool urlUnquote(const std::string &in, std::string &out, bool plusAsSpace);
+/* CENC keys of #sapp_key=kid:key[,kid:key...] (exteplayer3 and gstplayer2
+ * --key): only the characters of hex, UUID and base64 forms */
+bool isValidKeyList(const std::string &list);
+/* one option pair per list entry: --key kid:key --key kid2:key2 */
+void appendKeyListArgs(std::vector<std::string> &args, const std::string &option, const std::string &list);
 
 inline void rtrim_i(std::string &s) {
     s.erase(std::find_if(s.rbegin(), s.rend(), [](unsigned char ch) {

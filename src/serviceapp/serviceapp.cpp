@@ -236,7 +236,16 @@ RESULT eServiceFactoryApp::record(const eServiceReference& ref, ePtr<iRecordable
 }
 
 
+DEFINE_REF(eServiceAppBufferInfo);
+
 DEFINE_REF(eServiceApp);
+
+ePtr<iStreamBufferInfo> eServiceApp::getBufferCharge() {
+	int percent = player ? player->getBufferPercent() : -1;
+	if (percent < 0)
+		return 0;
+	return new eServiceAppBufferInfo(percent);
+}
 
 eServiceApp::eServiceApp(eServiceReference ref)
 	: m_ref(ref), m_subservices_checked(false), m_resolve_uri("resolve://"), m_event_started(false), m_paused(false), m_debug(false), m_framerate(-1),
@@ -1240,6 +1249,22 @@ void eServiceApp::gotExtPlayerMessage(int message) {
 			 * what servicemp3 of openATV sends and the MediaPlayer shows */
 			m_event((iPlayableService*)this, evUpdateIDv3Cover);
 			break;
+		case PlayerMessage::bufferingChanged: {
+			/* gstplayer2: the fill of the network buffer (sBuffer); the
+			 * InfoBar shows "Buffering n%" from evStart on until
+			 * evGstreamerPlayStarted, which servicemp3 sends when it plays */
+			int percent = player->getBufferPercent();
+			if (m_debug)
+				eDebug("eServiceApp::gotExtPlayerMessage - buffering %d%%", percent);
+			m_event((iPlayableService*)this, evBuffering);
+#ifdef HAVE_EV_GSTREAMER_PLAY_STARTED
+			if (percent >= 100 && !m_buffering_done) {
+				m_buffering_done = true;
+				m_event((iPlayableService*)this, evGstreamerPlayStarted);
+			}
+#endif
+			break;
+		}
 		default:
 			if (m_debug)
 				eDebug("eServiceApp::gotExtPlayerMessage - unhandled message");
@@ -1393,9 +1418,6 @@ bool eServiceApp::isLiveStream() {
 		return m_live_reconnects > 0;
 	return player->lengthMs() <= 0;
 }
-
-/* FFmpeg's FFERRTAG, the HTTP errors of FF_ERROR */
-#define SAPP_FFERRTAG(a, b, c, d) (-(int)((unsigned)(a) | ((unsigned)(b) << 8) | ((unsigned)(c) << 16) | ((unsigned)(d) << 24)))
 
 bool eServiceApp::isPermanentPlayerError() {
 	/* a reconnect does not help: the player does not take its options, the
@@ -2235,8 +2257,12 @@ int eServiceApp::getInfo(int w) {
 		case sTagSerial:
 		case sTagEncoderVersion:
 		case sTagCRC:
-		case sBuffer:
 			return resNA;
+		case sBuffer: {
+			/* gstplayer2 reports it (PLAYBACK_BUFFERING), the others not */
+			int percent = player->getBufferPercent();
+			return percent >= 0 ? percent : resNA;
+		}
 		case sVideoType: {
 			videoStream v;
 			if (!player->videoGetTrackInfo(v, 0)) {
@@ -2734,8 +2760,14 @@ static PyObject* gstplayer_set_setting(PyObject* self, PyObject* args) {
 	char *audioSink, *videoSink;
 	bool subtitlesEnable;
 	long bufferSize, bufferDuration;
+	/* optional: GSTPLAYER_EXTENDED of the installed gstplayer2, as the plugin
+	 * detected it; an option goes only to a player that reports it */
+	int version = 0;
+	bool drmKey = false;       /* "drmkey": --key */
+	bool canPlaybin3 = false;  /* "playbin3": --playbin3 */
+	bool usePlaybin3 = false;  /* the setting: play with playbin3 */
 
-	if (!PyArg_ParseTuple(args, "issbll", &settingId, &videoSink, &audioSink, &subtitlesEnable, &bufferSize, &bufferDuration))
+	if (!PyArg_ParseTuple(args, "issbll|ibbb", &settingId, &videoSink, &audioSink, &subtitlesEnable, &bufferSize, &bufferDuration, &version, &drmKey, &canPlaybin3, &usePlaybin3))
 		return NULL;
 
 	GstPlayerOptions* options = NULL;
@@ -2763,6 +2795,13 @@ static PyObject* gstplayer_set_setting(PyObject* self, PyObject* args) {
 		options->GetSettingMap()[GST_SUBTITLE_ENABLED].setValue(subtitlesEnable);
 		options->GetSettingMap()[GST_BUFFER_SIZE].setValue(bufferSize);
 		options->GetSettingMap()[GST_BUFFER_DURATION].setValue(bufferDuration);
+		options->version = version;
+		options->drmKey = drmKey;
+		options->playbin3 = canPlaybin3;
+		if (canPlaybin3 && usePlaybin3)
+			options->GetSettingMap()[GST_PLAYBIN3].setValue(1);
+		else
+			options->GetSettingMap()[GST_PLAYBIN3] = SettingEntry("--playbin3", "bool"); /* not set */
 	}
 	return Py_BuildValue("b", ret);
 }
@@ -2906,13 +2945,19 @@ static PyMethodDef serviceappMethods[] = {
 	{"servicemp3_exteplayer3_enable", servicemp3_exteplayer3_enable, METH_NOARGS, "use ffmpeg based extplayer3, when servicemp3 is replaced by serviceapp"},
 	{"servicemp3_gstplayer_enable", servicemp3_gstplayer_enable, METH_NOARGS, "use gstreamer based player, when servicemp3 is replaced by serviceapp"},
 	{"gstplayer_set_setting", gstplayer_set_setting, METH_VARARGS,
-	 "set gstreamer player settings (setting_id, videoSink, audioSink, subtitlesEnabled, bufferSize, bufferDuration\n\n"
+	 "set gstreamer player settings (setting_id, videoSink, audioSink, subtitlesEnabled, bufferSize, bufferDuration"
+	 "[, version, drmKey, canPlaybin3, usePlaybin3])\n\n"
 	 " setting_id - (0 - servicemp3, 1 - servicegst, 2 - serviceextep3, 3 - user)\n"
 	 " videoSink - (dvbvideosink, dvbvideosinkexp, ...)\n"
 	 " audioSink - (dvbaudiosink, dvbaudiosinkexp, ...)\n"
 	 " subtitleEnable - (True, False)\n"
 	 " bufferSize - in kilobytes\n"
-	 " bufferDuration - in seconds\n"},
+	 " bufferDuration - in seconds\n"
+	 " optional, from GSTPLAYER_EXTENDED of the installed gstplayer2:\n"
+	 " version - its version (0 unknown)\n"
+	 " drmKey - it takes --key (True, False; \"drmkey\")\n"
+	 " canPlaybin3 - it takes --playbin3 (True, False; \"playbin3\")\n"
+	 " usePlaybin3 - play with playbin3 (True, False; only with canPlaybin3)\n"},
 	{"exteplayer3_set_setting", exteplayer3_set_setting, METH_VARARGS,
 	 "set exteplayer3 settings (setting_id, aacSwDecoding, dtsSwDecoding, wmaSwDecoding, lpcmInjection, downmix, ac3SwDecoding, eac3SwDecoding, mp3SwDecoding, rtmpProtocol"
 	 "[, dtsAc3, truehdAc3, heaacAacLc, dtsEac3, truehdEac3, hlsQuality, hlsDefaultAudio, coverPath, graphicSubDir])\n\n"
