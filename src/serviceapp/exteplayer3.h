@@ -83,6 +83,7 @@ class ExtEplayer3: public PlayerApp, public BasePlayer
 	ExtEplayer3(ExtEplayer3Options& options);
 	~ExtEplayer3();
 	int start(eMainloop *context);
+	void setLogOutput(bool on){ mLogOutput = on; }
 
 	int sendStop();
 	int sendForceStop();

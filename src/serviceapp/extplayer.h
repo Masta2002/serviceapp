@@ -77,7 +77,14 @@ class PlayerApp: public sigc::trackable
 	void handleLine(const char *data, size_t len);
 	void handleJsonStr(const std::string& data);
 	void handleAppClosed(int retval);
+	// ServiceApp debug: the last answers to the polls, logged only on a change
+	std::string mLastLength, mLastAudioCurrent;
+	void logLine(const char *data, size_t len);
+	void logRaw(const char *data, int len);
 protected:
+	/* ServiceApp debug: the output of the player (without the position and
+	 * bit rate polls) and the commands sent to it go to the log */
+	bool mLogOutput;
 	virtual std::vector<std::string> buildCommand() = 0;
 	virtual void handleJsonOutput(cJSON *json) = 0;
 	virtual void handleProcessStopped(int retval) = 0;
@@ -89,7 +96,8 @@ protected:
 public:
 	PlayerApp(int parseOutput=STD_ERROR):
 		parseOutput(parseOutput),
-		mDiscardLine(false){}
+		mDiscardLine(false),
+		mLogOutput(false){}
 	~PlayerApp(){}
 };
 
@@ -396,6 +404,8 @@ public:
 	bool canForcedOnly() const {return mCanForcedOnly;}
 	// the stream is known to be live (it ended by itself without a length)
 	virtual void setLiveStream(bool live){}
+	// ServiceApp debug: log the output of the player and the commands
+	virtual void setLogOutput(bool on){}
 
 	virtual int start(eMainloop *context) = 0;
 
@@ -547,6 +557,8 @@ class PlayerBackend: public sigc::trackable, public eThread, public eMainloop, p
 	void recvLength(int status, int mseconds){
 		if (status)
 			return;
+		if (mDebug && mLengthInMs != mseconds)
+			eDebug("PlayerBackend: length %d ms", mseconds);
 		mLengthInMs = mseconds;
 		mLengthZero = mseconds <= 0;
 	}
@@ -561,6 +573,8 @@ class PlayerBackend: public sigc::trackable, public eThread, public eMainloop, p
 	void recvSeekTo(int status, int seconds){eDebug("PlayerBackend::recvSeekTo %ds", seconds);}
 	void recvSeekRelative(int status, int seconds){eDebug("PlayerBackend::recvSeekRelative %ds", seconds);}
 	void recvErrorMessage(errorMessage& message){
+		if (mDebug)
+			eDebug("PlayerBackend: error %d '%s'", message.code, message.message.c_str());
 		{
 			eSingleLocker l_(mStreamsLock);
 			pErrorMessage = message;
@@ -569,10 +583,15 @@ class PlayerBackend: public sigc::trackable, public eThread, public eMainloop, p
 		mMessageMain.send(Message(Message::error));
 	};
 	void recvSubtitleMessage(subtitleMessage& sub);
-	void recvWindEnd(int direction){mMessageMain.send(Message(direction < 0 ? Message::windStart : Message::windEnd));}
+	void recvWindEnd(int direction){
+		if (mDebug)
+			eDebug("PlayerBackend: winding reached the %s", direction < 0 ? "start" : "end");
+		mMessageMain.send(Message(direction < 0 ? Message::windStart : Message::windEnd));}
 	void recvSubtitleFlush();
 	void recvAudioChannel(int status, int channel){ if (!status && channel >= 0 && channel <= 2) mAudioChannel = channel; }
 	void recvMetadata(const std::string& title, const std::string& artist, const std::string& text){
+		if (mDebug)
+			eDebug("PlayerBackend: metadata title '%s' artist '%s' text '%s'", title.c_str(), artist.c_str(), text.c_str());
 		{
 			eSingleLocker l_(mStreamsLock);
 			mMetaTitle = title;
@@ -584,18 +603,33 @@ class PlayerBackend: public sigc::trackable, public eThread, public eMainloop, p
 	std::string mMetaTitle, mMetaArtist, mMetaText;
 	std::vector<chapterEntry> mChapters;
 	void recvChapters(std::vector<chapterEntry>& chapters){
+		if (mDebug)
+		{
+			eDebug("PlayerBackend: %zu chapters", chapters.size());
+			for (size_t i = 0; i < chapters.size(); i++)
+				eDebug("PlayerBackend: chapter %zu %d-%d ms '%s'", i + 1, chapters[i].start_ms, chapters[i].end_ms, chapters[i].title.c_str());
+		}
 		{
 			eSingleLocker l_(mStreamsLock);
 			mChapters = chapters;
 		}
 		mMessageMain.send(Message(Message::chaptersChanged));
 	}
-	void recvCover(const std::string& file){ if (!file.empty()) mMessageMain.send(Message(Message::coverAvailable)); }
+	void recvCover(const std::string& file){
+		if (file.empty())
+			return;
+		if (mDebug)
+			eDebug("PlayerBackend: cover %s", file.c_str());
+		mMessageMain.send(Message(Message::coverAvailable));
+	}
 	void recvBitrate(int64_t videoBytes, int64_t audioBytes);
 	void recvBitrateKbps(int videoKbps, int audioKbps){
 		mVideoKbps = videoKbps;
 		mAudioKbps = audioKbps;
+		logBitrate();
 	}
+	int64_t mBitrateLogMs; // backend thread: when the bit rate was logged last
+	void logBitrate();
 	void recvBuffering(int percent){
 		if (percent < 0 || percent > 100)
 			return;
@@ -633,7 +667,8 @@ public:
 		mProcessEnded(false),
 		mStopRequested(false),
 		mLengthZero(false),
-		mLastLengthAsk(0)
+		mLastLengthAsk(0),
+		mBitrateLogMs(0)
 
 	{
 		pPlayer->setCallback(this);
@@ -722,7 +757,8 @@ public:
 	int subtitleGetTrackInfo(subtitleStream& trackInfo, int trackId);
 	int subtitleGetCurrentTrackNum();
 	int videoGetTrackInfo(videoStream& trackInfo, int trackId);
-	void setDebug(bool debug){mDebug = debug;}
+	// also the output of the player and the commands to it
+	void setDebug(bool debug);
 
 	PSignal1<void,int> gotPlayerMessage;
 };

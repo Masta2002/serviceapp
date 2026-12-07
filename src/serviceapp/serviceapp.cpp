@@ -551,7 +551,7 @@ bool eServiceApp::isExternalTrack(const SubtitleTrack& track) {
 void eServiceApp::pullSubtitles() {
 	std::queue<subtitleMessage> pulled;
 	player->getSubtitles(pulled);
-	if (m_debug)
+	if (m_debug && !pulled.empty())
 		eDebug("eServiceApp::pullSubtitles - pulling %zu subtitles", pulled.size());
 	addSubtitles(pulled);
 	m_subtitle_sync_timer->start(1, true);
@@ -1230,8 +1230,6 @@ void eServiceApp::gotExtPlayerMessage(int message) {
 			m_event(this, evEOF);
 			break;
 		case PlayerMessage::subtitleAvailable:
-			if (m_debug)
-				eDebug("eServiceApp::gotExtPlayerMessage - subtitleAvailable");
 			if (m_selected_subtitle_track && isEmbeddedTrack(*m_selected_subtitle_track))
 				pullSubtitles();
 			else
@@ -1631,8 +1629,6 @@ RESULT eServiceApp::setTrickmode(int trick) {
 }
 
 RESULT eServiceApp::isCurrentlySeekable() {
-	if (m_debug)
-		eDebug("eServiceApp::isCurrentlySeekable");
 	/* a player that winds itself does it at every speed and backwards (bit 4)
 	 * unless the user wants jumps; for the others just assume that seeking and
 	 * fast/slow winding are possible */
@@ -1677,9 +1673,8 @@ void eServiceApp::saveAudioTrack(int track) {
 }
 
 int eServiceApp::getNumberOfTracks() {
-	/* polled by the GUI: logged only in debug mode */
-	if (m_debug)
-		eDebug("eServiceApp::getNumberOfTracks");
+	/* polled by the GUI (skin converters, InfoBar): not logged, the tracks
+	 * are in the log when the player sends its list */
 	return player->audioGetNumberOfTracks(500);
 }
 
@@ -1704,8 +1699,6 @@ RESULT eServiceApp::selectTrack(unsigned int i) {
 }
 
 RESULT eServiceApp::getTrackInfo(iAudioTrackInfo& trackInfo, unsigned int n) {
-	if (m_debug)
-		eDebug("eServiceApp::getTrackInfo = %d", n);
 	audioStream track;
 	if (player->audioGetTrackInfo(track, n) < 0) {
 		return -1;
@@ -1763,16 +1756,12 @@ RESULT eServiceApp::getTrackInfo(iAudioTrackInfo& trackInfo, unsigned int n) {
 }
 
 int eServiceApp::getCurrentTrack() {
-	if (m_debug)
-		eDebug("eServiceApp::getCurrentTrack");
 	return player->audioGetCurrentTrackNum();
 }
 
 
 // __iAudioChannelSelection
 int eServiceApp::getCurrentChannel() {
-	if (m_debug)
-		eDebug("eServiceApp::getCurrentChannel");
 	/* dual mono with exteplayer3 187: LEFT 0, STEREO 1, RIGHT 2 = am<n> */
 	if (player->canSelectAudioChannel())
 		return player->audioGetChannel();

@@ -62,6 +62,7 @@ public:
 	GstPlayer(GstPlayerOptions& options);
 	~GstPlayer();
 	int start(eMainloop *context);
+	void setLogOutput(bool on){ mLogOutput = on; }
 	int sendStop();
 	int sendForceStop();
 	int sendKill();
