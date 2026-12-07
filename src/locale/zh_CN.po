@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: ServiceApp / enigma2\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-27 23:17+0100\n"
+"POT-Creation-Date: 2026-12-07 11:55+0100\n"
 "PO-Revision-Date: 2020-03-02 22:16+0800\n"
 "Last-Translator: igorrrrr <igorzhugan66@gmail.com>\n"
 "Language-Team: igorrrrr <igorzhugan66@gmail.com>\n"
@@ -168,6 +168,9 @@ msgstr "使用ServiceGstPlayer"
 msgid "Player"
 msgstr "播放器"
 
+msgid "Player log"
+msgstr ""
+
 msgid "RTMP protocol implementation"
 msgstr "RTMP协议实现方式"
 
@@ -273,8 +276,17 @@ msgstr ""
 msgid "Variant of a HLS or DASH stream the player picks: Auto and Highest play the best one, Lowest the smallest."
 msgstr "播放器选择的 HLS 或 DASH 流变体：自动和最高播放最佳的，最低播放最小的。"
 
+msgid "Verbose"
+msgstr ""
+
 msgid "WMA software decoding"
 msgstr "WMA软件解码"
+
+msgid "Warnings"
+msgstr ""
+
+msgid "Write the own log of gstplayer2 and exteplayer3 to serviceapp-gstplayer2.log and serviceapp-exteplayer3.log next to the enigma2 debug logs. Only for finding errors: verbose writes a lot, the files grow with every playback."
+msgstr ""
 
 msgid "Yes"
 msgstr "是"

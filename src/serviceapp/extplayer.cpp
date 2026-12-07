@@ -28,10 +28,83 @@ static const size_t MAX_LINE_LENGTH = 256 * 1024;
 /* the longest part of a player line that goes to the debug log */
 static const int LOG_LINE_MAX = 2000;
 
-void PlayerApp::logLine(const char *data, size_t len)
+/* the first key of a JSON line: {"J":{...}} -> J, empty for other text */
+static std::string firstJsonKey(const char *data, size_t len)
+{
+	if (len > 2 && data[0] == '{' && data[1] == '"')
+	{
+		const char *end = (const char *)memchr(data + 2, '"', len - 2);
+		if (end)
+			return std::string(data + 2, end - (data + 2));
+	}
+	return std::string();
+}
+
+/* the polls: the position several times a second, the byte counters every
+ * second; left out of both logs */
+static bool isPollAnswer(const std::string &key)
+{
+	return key == "J" || key == "BR" || key == "BITRATE";
+}
+
+static size_t trimLine(const char *data, size_t len)
 {
 	while (len > 0 && (data[len - 1] == '\r' || data[len - 1] == '\n'))
 		len--;
+	return len;
+}
+
+void PlayerApp::outputLine(const char *data, size_t len)
+{
+	if (mLogOutput)
+		logLine(data, len);
+	if (mLogFile)
+		writeLogFile(data, len);
+}
+
+void PlayerApp::openLogFile(const std::vector<std::string> &args)
+{
+	closeLogFile();
+	if (mLogFilePath.empty())
+		return;
+	mLogFile = fopen(mLogFilePath.c_str(), "a");
+	if (!mLogFile)
+	{
+		eWarning("PlayerApp::openLogFile - cannot open %s", mLogFilePath.c_str());
+		return;
+	}
+	setvbuf(mLogFile, NULL, _IOLBF, 0);
+	std::string cmd;
+	for (size_t i = 0; i < args.size(); i++)
+		cmd += (i ? " " : "") + args[i];
+	std::string line = "---- " + cmd;
+	writeLogFile(line.data(), line.size());
+}
+
+void PlayerApp::closeLogFile()
+{
+	if (mLogFile)
+	{
+		fclose(mLogFile);
+		mLogFile = NULL;
+	}
+}
+
+void PlayerApp::writeLogFile(const char *data, size_t len)
+{
+	len = trimLine(data, len);
+	if (len == 0 || isPollAnswer(firstJsonKey(data, len)))
+		return;
+	struct timespec ts;
+	struct tm tm;
+	clock_gettime(CLOCK_REALTIME, &ts);
+	localtime_r(&ts.tv_sec, &tm);
+	fprintf(mLogFile, "%02d:%02d:%02d.%03ld %.*s\n", tm.tm_hour, tm.tm_min, tm.tm_sec, ts.tv_nsec / 1000000, (int)len, data);
+}
+
+void PlayerApp::logLine(const char *data, size_t len)
+{
+	len = trimLine(data, len);
 	if (len == 0)
 		return;
 	int n = len > (size_t)LOG_LINE_MAX ? LOG_LINE_MAX : (int)len;
@@ -41,18 +114,10 @@ void PlayerApp::logLine(const char *data, size_t len)
 		eDebug("PlayerApp: player: %.*s%s", n, data, n < (int)len ? " ..." : "");
 		return;
 	}
-	/* the first key: {"J":{...}} */
-	std::string key;
-	if (len > 2 && data[1] == '"')
-	{
-		const char *end = (const char *)memchr(data + 2, '"', len - 2);
-		if (end)
-			key.assign(data + 2, end - (data + 2));
-	}
-	/* the polls (position several times a second, the byte counters every
-	 * second) are left out, the length and the live audio track only when
+	/* the polls are left out, the length and the live audio track only when
 	 * the answer changed */
-	if (key == "J" || key == "BR" || key == "BITRATE")
+	std::string key = firstJsonKey(data, len);
+	if (isPollAnswer(key))
 		return;
 	std::string *last = key == "PLAYBACK_LENGTH" ? &mLastLength : key == "a_c" ? &mLastAudioCurrent : NULL;
 	if (last)
@@ -66,23 +131,38 @@ void PlayerApp::logLine(const char *data, size_t len)
 
 void PlayerApp::logRaw(const char *data, int len)
 {
-	// the output channel that is not parsed: line by line
+	/* the output channel that is not parsed, line by line: a pipe delivers
+	 * exteplayer3's printf output in blocks, a line can end in the next one */
 	int start = 0;
-	for (int i = 0; i <= len; i++)
+	for (int i = 0; i < len; i++)
 	{
-		if (i == len || data[i] == '\n')
+		if (data[i] == '\n')
 		{
-			if (i > start)
-				logLine(data + start, i - start);
+			if (!mRawPartial.empty())
+			{
+				mRawPartial.append(data + start, i - start);
+				outputLine(mRawPartial.data(), mRawPartial.size());
+				mRawPartial.clear();
+			}
+			else if (i > start)
+				outputLine(data + start, i - start);
 			start = i + 1;
+		}
+	}
+	if (start < len)
+	{
+		mRawPartial.append(data + start, len - start);
+		if (mRawPartial.size() > (size_t)LOG_LINE_MAX)
+		{
+			outputLine(mRawPartial.data(), mRawPartial.size());
+			mRawPartial.clear();
 		}
 	}
 }
 
 void PlayerApp::handleLine(const char *data, size_t len)
 {
-	if (mLogOutput)
-		logLine(data, len);
+	outputLine(data, len);
 	/* a line that is not JSON (e.g. debug text on the same stderr channel)
 	 * is dropped alone */
 	if (len > 0 && data[0] == '{')
@@ -140,7 +220,7 @@ void PlayerApp::stderrData(const char *data, int len)
 	{
 		handleOutput(data, len);
 	}
-	else if (mLogOutput && len > 0)
+	else if ((mLogOutput || mLogFile) && len > 0)
 	{
 		logRaw(data, len);
 	}
@@ -153,7 +233,7 @@ void PlayerApp::stdoutData(const char *data, int len)
 	{
 		handleOutput(data, len);
 	}
-	else if (mLogOutput && len > 0)
+	else if ((mLogOutput || mLogFile) && len > 0)
 	{
 		logRaw(data, len);
 	}
@@ -166,6 +246,16 @@ void PlayerApp::appClosed(int retval)
 		handleLine(jsonstr.data(), jsonstr.size());
 	jsonstr.clear();
 	mDiscardLine = false;
+	if (!mRawPartial.empty())
+		outputLine(mRawPartial.data(), mRawPartial.size());
+	mRawPartial.clear();
+	if (mLogFile)
+	{
+		char line[64];
+		int n = snprintf(line, sizeof(line), "---- ended with %d", retval);
+		writeLogFile(line, n);
+		closeLogFile();
+	}
 	handleProcessStopped(retval);
 }
 
@@ -175,11 +265,13 @@ int PlayerApp::processStart(eMainloop *context)
 	mDiscardLine = false;
 	mLastLength.clear();
 	mLastAudioCurrent.clear();
+	mRawPartial.clear();
 	console = new eConsoleContainer();
 	CONNECT(console->appClosed, PlayerApp::appClosed);
 	CONNECT(console->stdoutData, PlayerApp::stdoutData);
 	CONNECT(console->stderrData, PlayerApp::stderrData);
 	const std::vector<std::string> args = buildCommand();
+	openLogFile(args);
 	eDebugNoNewLine("PlayerApp::processStart: ");
 	std::vector<const char *> cargs(args.size()+1);
 	for (size_t i=0; i <= args.size(); i++)

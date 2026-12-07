@@ -8,6 +8,7 @@
 
 #include <atomic>
 #include <climits>
+#include <cstdio>
 #include <map>
 #include <optional>
 #include <pthread.h>
@@ -79,12 +80,24 @@ class PlayerApp: public sigc::trackable
 	void handleAppClosed(int retval);
 	// ServiceApp debug: the last answers to the polls, logged only on a change
 	std::string mLastLength, mLastAudioCurrent;
+	std::string mRawPartial; // the unparsed channel: a line without its '\n' yet
 	void logLine(const char *data, size_t len);
 	void logRaw(const char *data, int len);
+	// a line of the player: to the debug log and the player log file
+	void outputLine(const char *data, size_t len);
+	// "Player log" for a player that cannot write one itself (exteplayer3)
+	std::string mLogFilePath;
+	FILE *mLogFile;
+	void openLogFile(const std::vector<std::string> &args);
+	void closeLogFile();
+	void writeLogFile(const char *data, size_t len);
 protected:
 	/* ServiceApp debug: the output of the player (without the position and
 	 * bit rate polls) and the commands sent to it go to the log */
 	bool mLogOutput;
+	/* "Player log": every line of the player (without the polls) is appended
+	 * to this file, empty: off. Set by buildCommand */
+	void setLogFile(const std::string &path){ mLogFilePath = path; }
 	virtual std::vector<std::string> buildCommand() = 0;
 	virtual void handleJsonOutput(cJSON *json) = 0;
 	virtual void handleProcessStopped(int retval) = 0;
@@ -97,8 +110,9 @@ public:
 	PlayerApp(int parseOutput=STD_ERROR):
 		parseOutput(parseOutput),
 		mDiscardLine(false),
+		mLogFile(NULL),
 		mLogOutput(false){}
-	~PlayerApp(){}
+	~PlayerApp(){ closeLogFile(); }
 };
 
 

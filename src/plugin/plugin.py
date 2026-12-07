@@ -1,5 +1,5 @@
 from json import loads
-from os.path import isfile
+from os.path import isfile, join
 
 from Components.Console import Console
 from Components.config import config, ConfigSubsection, ConfigSelection, ConfigBoolean, ConfigSubDict, ConfigInteger, ConfigYesNo
@@ -51,6 +51,8 @@ EXTEPLAYER3_VERSION = None
 config.plugins.serviceapp = ConfigSubsection()
 config_serviceapp = config.plugins.serviceapp
 config_serviceapp.debug = ConfigYesNo(default=False)
+# the players' own log, a file next to the enigma2 debug logs (see player_log_file)
+config_serviceapp.playerlog = ConfigSelection(default="off", choices=[("off", _("No")), ("warnings", _("Warnings")), ("verbose", _("Verbose"))])
 
 config_serviceapp.servicemp3 = ConfigSubsection()
 config_serviceapp.servicemp3.replace = ConfigBoolean(default=False, descriptions={False: _("original"), True: _("serviceapp")})
@@ -163,7 +165,32 @@ def autoturnon_subtitles_mode(value):
 	return serviceapp_client.AUTOTURNON_SUBTITLES_ALL
 
 
+# "Player log": 1 warnings, 2 verbose
+PLAYER_LOG_LEVELS = {"warnings": 1, "verbose": 2}
+# gstplayer2 -L: GStreamer's debug level (2 warnings, 4 info)
+GSTPLAYER_LOG_LEVELS = {1: 2, 2: 4}
+# gstplayer2 --log and -L: 10029 and newer; exteplayer3 -L: 178 and newer
+GSTPLAYER_LOG_VERSION = 10029
+EXTEPLAYER3_LOG_VERSION = 178
+
+
+def player_log_level():
+	return PLAYER_LOG_LEVELS.get(config_serviceapp.playerlog.value, 0)
+
+
+def player_log_file(player):
+	# next to the enigma2 debug logs (Setup > System > Logs), appended to
+	if not player_log_level():
+		return None
+	try:
+		path = config.crash.debugPath.value
+	except AttributeError:
+		path = "/home/root/logs/"
+	return join(path or "/home/root/logs/", "serviceapp-%s.log" % player)
+
+
 def init_serviceapp_settings():
+	log_level = player_log_level()
 	for key in list(config_serviceapp.options.keys()):
 		setting_id = key_to_setting_id(key)
 		serviceapp_cfg = config_serviceapp.options[key]
@@ -197,7 +224,9 @@ def init_serviceapp_settings():
 				bool(GSTPLAYER_CAPS.get("drmkey")),
 				can_playbin3,
 				can_playbin3 and player_cfg.playbin3.value,
-				GRAPHIC_SUB_DIR if GSTPLAYER_CAPS.get("gsub") else None)
+				GRAPHIC_SUB_DIR if GSTPLAYER_CAPS.get("gsub") else None,
+				player_log_file("gstplayer2") if GSTPLAYER_VERSION and GSTPLAYER_VERSION >= GSTPLAYER_LOG_VERSION else None,
+				GSTPLAYER_LOG_LEVELS.get(log_level, 0))
 
 	# a player does not start with an option it does not know: send only what it reports
 	xcode = exteplayer3_xcode()
@@ -234,7 +263,10 @@ def init_serviceapp_settings():
 			int(player_cfg.hls_quality.value) if hls_options else 0,
 			1 if hls_options and player_cfg.hls_default_audio.value else 0,
 			COVER_FILE if EXTEPLAYER3_CAPS.get("cover") else None,
-			graphic_sub_dir)
+			graphic_sub_dir,
+			# ServiceApp writes the file; the debug levels (-L) only to a player that knows -L
+			player_log_file("exteplayer3"),
+			log_level if EXTEPLAYER3_VERSION and EXTEPLAYER3_VERSION >= EXTEPLAYER3_LOG_VERSION else 0)
 
 	if config_serviceapp.servicemp3.player.value == "gstplayer":
 		serviceapp_client.setServiceMP3GstPlayer()
@@ -389,6 +421,7 @@ class ServiceAppSettings(Setup):
 		config_list.append((_("ServiceExtEplayer3 (%s)") % str(serviceapp_client.ID_SERVICEEXTEPLAYER3),))
 		self.player_options("exteplayer3", "serviceexteplayer3", config_list)
 		config_list.append((_("Debug"), config_serviceapp.debug, _("Turn on debug messages")))
+		config_list.append((_("Player log"), config_serviceapp.playerlog, _("Write the own log of gstplayer2 and exteplayer3 to serviceapp-gstplayer2.log and serviceapp-exteplayer3.log next to the enigma2 debug logs. Only for finding errors: verbose writes a lot, the files grow with every playback.")))
 		version = serviceapp_client.getVersion()
 		if version:
 			config_list.append((_("ServiceApp"), ConfigSelection([(version, _("version %s") % version)])))

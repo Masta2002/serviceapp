@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-27 23:17+0100\n"
+"POT-Creation-Date: 2026-12-07 11:55+0100\n"
 "PO-Revision-Date: 2025-12-02 20:40+0100\n"
 "Last-Translator: Masta2002\n"
 "Language-Team: \n"
@@ -173,6 +173,9 @@ msgstr "Abspielen mit ServiceGstPlayer"
 msgid "Player"
 msgstr "Player"
 
+msgid "Player log"
+msgstr ""
+
 msgid "RTMP protocol implementation"
 msgstr "RTMP Protokoll Implementierung"
 
@@ -278,8 +281,17 @@ msgstr ""
 msgid "Variant of a HLS or DASH stream the player picks: Auto and Highest play the best one, Lowest the smallest."
 msgstr "Variante eines HLS- oder DASH-Streams, die der Player wählt: Auto und Höchste spielen die beste, Niedrigste die kleinste."
 
+msgid "Verbose"
+msgstr ""
+
 msgid "WMA software decoding"
 msgstr "WMA Software Decodierung"
+
+msgid "Warnings"
+msgstr ""
+
+msgid "Write the own log of gstplayer2 and exteplayer3 to serviceapp-gstplayer2.log and serviceapp-exteplayer3.log next to the enigma2 debug logs. Only for finding errors: verbose writes a lot, the files grow with every playback."
+msgstr ""
 
 msgid "Yes"
 msgstr "Ja"

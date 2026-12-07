@@ -17,6 +17,7 @@ extern const std::string GST_SUBTITLE_ENABLED;
 extern const std::string GST_KEY;
 extern const std::string GST_PLAYBIN3;
 extern const std::string GST_GRAPHIC_SUBS;
+extern const std::string GST_LOG;
 
 /* the window gstplayer2 scales picture subtitles for (-W <W>x<H>), the one of
  * exteplayer3 (eServiceApp shows both pages the same way) */
@@ -38,6 +39,9 @@ public:
 	bool drmKey = false;   // "drmkey": --key kid:key
 	bool playbin3 = false; // "playbin3": --playbin3
 	bool gsub = false;     // "gsub" (10037): picture subtitles, -G <dir> -W <W>x<H>
+	/* "Player log" (10029): --log <file> -L <GStreamer debug level>, the
+	 * file is the GST_LOG entry; 0 off */
+	int logLevel = 0;
 private:
 	SettingMap settingMap;
 };

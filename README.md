@@ -187,6 +187,7 @@ Menu → Setup → Recordings → **ServiceApp**, separately for servicemp3
 - **gstplayer**: sink, subtitles, buffer size and duration; "Use playbin3" when the installed gstplayer2 reports it
 - AC3+ passthrough fix (Vu+ Ultimo 4K / Duo 4K SE, only for E-AC-3 tracks)
 - the versions of the installed players
+- Debug and Player log, see [Debug and log](#-debug-and-log)
 
 From the movie list a file can also be played once with ServiceExtEplayer3 or
 ServiceGstPlayer.
@@ -302,8 +303,26 @@ Contributions: see [CONTRIBUTING](CONTRIBUTING.md) and the [Code of Conduct](COD
 
 ## 🧪 Debug and log
 
-The setting "Debug" (`config.plugins.serviceapp.debug`) logs the
-messages of the player and of ServiceApp to the enigma2 debug log.
+The setting "Debug" (`config.plugins.serviceapp.debug`) logs what happens
+between enigma2, ServiceApp and the player to the enigma2 debug log: every line
+of the player and every command sent to it (without the position and bit rate
+polls), the audio and subtitle tracks with their details, the video (size,
+frame rate, HDR type, profile, bit depth), length, chapters, radio title,
+errors and the live bit rate every 10 s.
+
+The setting "Player log" (`config.plugins.serviceapp.playerlog`: No, Warnings,
+Verbose) is the players' own log, in a file next to the enigma2 debug logs
+(`config.crash.debugPath`, `/home/root/logs/` by default), appended to on
+every playback:
+
+| Player | File | Warnings | Verbose |
+|---|---|---|---|
+| gstplayer2 10029 and newer | `serviceapp-gstplayer2.log`, written by gstplayer2 (`--log`) | `-L 2` | `-L 4` (GStreamer info) |
+| exteplayer3 | `serviceapp-exteplayer3.log`, its output written by ServiceApp | FFmpeg warnings (`-L AV_DEBUG_LEVEL:24`) | FFmpeg info and the debug output of the main parts (`-L <PART>_DEBUG_LEVEL:10`) |
+
+The `-L` levels go only to an exteplayer3 178 and newer; an older one still
+has its output (its errors) in the file. Verbose is meant for finding errors:
+it writes a lot, set it back to No afterwards.
 
 ## 📝 Changelog
 
@@ -314,6 +333,7 @@ The full list of commits of a version is in its [GitHub release](https://github.
 - **gstplayer2 (10026 to 10037):** detected at plugin load (`GSTPLAYER_EXTENDED`); audio track details (Atmos, DTS-HD / DTS:X, channels), forced and titled subtitle tracks, subtitles off, HDR type and video details, fast forward / rewind by the player (10036), seeks in ms, chapters, web radio title, CENC keys (`#sapp_key=`), picture subtitles (PGS, DVB, VobSub, 10037), playbin3 setting, buffer fill (`sBuffer`, evBuffering), non-fatal GStreamer errors no longer reported as errors, HTTP 4xx as permanent errors; picture subtitle tracks of an older gstplayer (no `gsub`) no longer listed
 - the end of winding (seekTo(-1) of InfoBarSeek) lands 1 s before the end for every player, not at 0
 - the track, subtitle cue and picture directory code of exteplayer3 and gstplayer2 shared
+- debug log with the player output and the track and video details; setting "Player log" for the players' own log files
 
 ### 0.6
 

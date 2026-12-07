@@ -82,11 +82,12 @@ def setServiceAppSettings(settingId, HLSExplorer, autoSelectStream, connectionSp
 	)
 
 
-def setGstreamerPlayerSettings(settingId, videoSink, audioSink, subtitleEnabled, bufferSize, bufferDuration, version=0, drmKey=False, canPlaybin3=False, usePlaybin3=False, graphicSubDir=None):
+def setGstreamerPlayerSettings(settingId, videoSink, audioSink, subtitleEnabled, bufferSize, bufferDuration, version=0, drmKey=False, canPlaybin3=False, usePlaybin3=False, graphicSubDir=None, logFile=None, logLevel=0):
 	# version, drmKey, canPlaybin3: GSTPLAYER_EXTENDED of the installed gstplayer2 ("version",
 	# "drmkey", "playbin3"); an option goes only to a player that reports it
 	# usePlaybin3: play with playbin3 (only with canPlaybin3)
 	# graphicSubDir: picture subtitles (PGS, DVB, VobSub) as PNG files below it ("gsub", 10037), None: off
+	# logFile, logLevel: "Player log", gstplayer2 --log <file> -L <GStreamer debug level> (10029), None/0: off
 	return serviceapp.gstplayer_set_setting(
 		settingId,
 		videoSink,
@@ -98,14 +99,18 @@ def setGstreamerPlayerSettings(settingId, videoSink, audioSink, subtitleEnabled,
 		bool(drmKey),
 		bool(canPlaybin3),
 		bool(usePlaybin3),
-		graphicSubDir or None
+		graphicSubDir or None,
+		logFile or None,
+		int(logLevel or 0)
 	)
 
 
-def setExtEplayer3Settings(settingId, aacSwDecoding, dtsSwDecoding, wmaSwDecoding, lpcmInjection, downmix, ac3SwDecoding=False, eac3SwDecoding=False, mp3SwDecoding=False, rtmpProtocol=0, dtsAc3=False, truehdAc3=False, heaacAacLc=False, dtsEac3=False, truehdEac3=False, hlsQuality=0, hlsDefaultAudio=0, coverPath=None, graphicSubDir=None):
+def setExtEplayer3Settings(settingId, aacSwDecoding, dtsSwDecoding, wmaSwDecoding, lpcmInjection, downmix, ac3SwDecoding=False, eac3SwDecoding=False, mp3SwDecoding=False, rtmpProtocol=0, dtsAc3=False, truehdAc3=False, heaacAacLc=False, dtsEac3=False, truehdEac3=False, hlsQuality=0, hlsDefaultAudio=0, coverPath=None, graphicSubDir=None, logFile=None, logLevel=0):
 	# dtsAc3 .. truehdEac3: exteplayer3 187 ("xcode" in EPLAYER3_EXTENDED), hlsQuality/hlsDefaultAudio: 185
 	# coverPath: file for the embedded cover ("cover" in EPLAYER3_EXTENDED), None: off
 	# graphicSubDir: graphic subtitles (PGS, DVB, XSUB) as PNG files below it (-G, exteplayer3 63), None: off
+	# logFile: "Player log", ServiceApp writes the player output there, None: off; logLevel: its -L
+	# levels (exteplayer3 178), 0 none, 1 warnings, 2 verbose
 	return serviceapp.exteplayer3_set_setting(
 		settingId,
 		aacSwDecoding,
@@ -125,5 +130,7 @@ def setExtEplayer3Settings(settingId, aacSwDecoding, dtsSwDecoding, wmaSwDecodin
 		int(hlsQuality),
 		int(hlsDefaultAudio),
 		coverPath or None,
-		graphicSubDir or None
+		graphicSubDir or None,
+		logFile or None,
+		int(logLevel or 0)
 	)

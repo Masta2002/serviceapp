@@ -41,6 +41,7 @@ extern const std::string EXT3_HLS_DEFAULT_AUDIO;
 extern const std::string EXT3_COVER;
 extern const std::string EXT3_KEY;
 extern const std::string EXT3_GRAPHIC_SUBS;
+extern const std::string EXT3_LOG;
 
 /* the window exteplayer3 scales graphic subtitles for (-W, -H) */
 #define EXT3_GRAPHIC_SUB_WIDTH  1280
@@ -54,6 +55,11 @@ struct ExtEplayer3Options : public IOption
 	ExtEplayer3Options();
 	void print() const;
 	int update(const std::string&, const std::string&);
+	/* "Player log": ServiceApp writes the output of exteplayer3 to the file
+	 * of the EXT3_LOG entry; the debug levels (-L, exteplayer3 178 and
+	 * newer): 0 none (only what the player prints anyway), 1 warnings,
+	 * 2 verbose */
+	int logLevel = 0;
 };
 
 class ExtEplayer3: public PlayerApp, public BasePlayer

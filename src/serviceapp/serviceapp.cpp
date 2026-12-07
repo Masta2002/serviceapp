@@ -1,6 +1,7 @@
 #include "Python.h"
 #include <algorithm>
 #include <cctype>
+#include <cstring>
 #include <ctime>
 #include <openssl/err.h>
 #include <openssl/ssl.h>
@@ -2780,6 +2781,20 @@ static PyObject* servicemp3_gstplayer_enable(PyObject* self, PyObject* args) {
 }
 
 
+/* the file of the "Player log": an absolute path of letters, digits and
+ * / . _ - + without "..", as gstplayer2 takes it; NULL or "" off */
+static bool isValidLogFile(const char *path)
+{
+	if (!path || path[0] != '/' || strstr(path, ".."))
+		return false;
+	for (const char *p = path; *p; p++)
+	{
+		if (!isalnum((unsigned char)*p) && !strchr("/._-+", *p))
+			return false;
+	}
+	return true;
+}
+
 static PyObject* gstplayer_set_setting(PyObject* self, PyObject* args) {
 	bool ret = true;
 
@@ -2794,8 +2809,10 @@ static PyObject* gstplayer_set_setting(PyObject* self, PyObject* args) {
 	bool canPlaybin3 = false;  /* "playbin3": --playbin3 */
 	bool usePlaybin3 = false;  /* the setting: play with playbin3 */
 	const char *graphicSubDir = NULL; /* "gsub" (10037): picture subtitles as PNG files there, None or "" off */
+	const char *logFile = NULL;       /* "Player log" (10029): --log file, None or "" off */
+	int logLevel = 0;                 /* its -L: GStreamer's debug level */
 
-	if (!PyArg_ParseTuple(args, "issbll|ibbbz", &settingId, &videoSink, &audioSink, &subtitlesEnable, &bufferSize, &bufferDuration, &version, &drmKey, &canPlaybin3, &usePlaybin3, &graphicSubDir))
+	if (!PyArg_ParseTuple(args, "issbll|ibbbzzi", &settingId, &videoSink, &audioSink, &subtitlesEnable, &bufferSize, &bufferDuration, &version, &drmKey, &canPlaybin3, &usePlaybin3, &graphicSubDir, &logFile, &logLevel))
 		return NULL;
 
 	GstPlayerOptions* options = NULL;
@@ -2835,6 +2852,12 @@ static PyObject* gstplayer_set_setting(PyObject* self, PyObject* args) {
 			options->GetSettingMap()[GST_GRAPHIC_SUBS].setValue(std::string(graphicSubDir));
 		else
 			options->GetSettingMap()[GST_GRAPHIC_SUBS] = SettingEntry("-G", "subdir"); /* not set */
+		bool log = logLevel > 0 && isValidLogFile(logFile);
+		options->logLevel = log ? logLevel : 0;
+		if (log)
+			options->GetSettingMap()[GST_LOG].setValue(std::string(logFile));
+		else
+			options->GetSettingMap()[GST_LOG] = SettingEntry("--log", "logfile"); /* not set */
 	}
 	return Py_BuildValue("b", ret);
 }
@@ -2862,8 +2885,10 @@ static PyObject* exteplayer3_set_setting(PyObject* self, PyObject* args) {
 	int hlsDefaultAudio = 0;      /* exteplayer3 185: 1 only the default audio rendition */
 	const char *coverPath = NULL; /* "cover": file for the embedded cover, None or "" off */
 	const char *graphicSubDir = NULL; /* -G (exteplayer3 63): graphic subtitles as PNG files there, None or "" off */
+	const char *logFile = NULL;       /* "Player log": ServiceApp writes the player output there, None or "" off */
+	int logLevel = 0;                 /* -L levels (exteplayer3 178): 0 none, 1 warnings, 2 verbose */
 
-	if (!PyArg_ParseTuple(args, "ibbbbbbbbi|bbbbbiizz", &settingId, &aacSwDecoding, &dtsSwDecoding, &wmaSwDecoding, &lpcmInjection, &downmix, &ac3SwDecoding, &eac3SwDecoding, &mp3SwDecoding, &rtmpProtocol, &dtsAc3, &truehdAc3, &heaacAacLc, &dtsEac3, &truehdEac3, &hlsQuality, &hlsDefaultAudio, &coverPath, &graphicSubDir))
+	if (!PyArg_ParseTuple(args, "ibbbbbbbbi|bbbbbiizzzi", &settingId, &aacSwDecoding, &dtsSwDecoding, &wmaSwDecoding, &lpcmInjection, &downmix, &ac3SwDecoding, &eac3SwDecoding, &mp3SwDecoding, &rtmpProtocol, &dtsAc3, &truehdAc3, &heaacAacLc, &dtsEac3, &truehdEac3, &hlsQuality, &hlsDefaultAudio, &coverPath, &graphicSubDir, &logFile, &logLevel))
 		return NULL;
 
 	ExtEplayer3Options* options = NULL;
@@ -2910,6 +2935,12 @@ static PyObject* exteplayer3_set_setting(PyObject* self, PyObject* args) {
 			options->GetSettingMap()[EXT3_GRAPHIC_SUBS].setValue(std::string(graphicSubDir));
 		else
 			options->GetSettingMap()[EXT3_GRAPHIC_SUBS] = SettingEntry("-G", "subdir"); /* not set */
+		bool log = isValidLogFile(logFile);
+		options->logLevel = log ? logLevel : 0;
+		if (log)
+			options->GetSettingMap()[EXT3_LOG].setValue(std::string(logFile));
+		else
+			options->GetSettingMap()[EXT3_LOG] = SettingEntry("-L", "logfile"); /* not set */
 	}
 	return Py_BuildValue("b", ret);
 }
