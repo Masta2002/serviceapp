@@ -569,6 +569,14 @@ void GstPlayer::handleJsonOutput(cJSON *json)
 			return;
 		}
 		e.code = gstErrorCode(cJsonGetStr(value, "domain"), cJsonGetInt(value, "code", -1), cJsonGetInt(value, "http", 0));
+		/* the first error of a play is the cause; gstplayer2 before 10041
+		 * sends follow-up errors after it ("Internal data stream error",
+		 * http 0) which would hide an HTTP 403/404 from the reconnect rule */
+		if (mErrorReported)
+		{
+			eWarning("GstPlayer::handleJsonOutput - GStreamer error after the error, ignored: %d: %s", e.code, e.message.c_str());
+			return;
+		}
 		eWarning("GstPlayer::handleJsonOutput - GStreamer error %d: %s", e.code, e.message.c_str());
 		mErrorReported = true;
 		recvErrorMessage(e);
