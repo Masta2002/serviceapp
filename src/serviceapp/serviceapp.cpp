@@ -357,13 +357,14 @@ void eServiceApp::passthroughFix() {
 
 /* Starts reading the variants of m_ref.path in the background; false if
  * there is nothing to read (not an HLS url) or no thread: the subservices are
- * then known to be none. The result comes to subservicesExplored(). */
-bool eServiceApp::exploreSubservices() {
+ * then known to be none. The result comes to subservicesExplored();
+ * forStart: the player waits for it, a shorter time for the fetch. */
+bool eServiceApp::exploreSubservices(bool forStart) {
 	if (!isM3U8Url(m_ref.path)) {
 		eDebug("eServiceApp::fillSubservices - failed to retrieve subservices, not supported url");
 		return false;
 	}
-	return m_hls_explorer->start(m_ref.path, getHttpHeaders(m_ref.path));
+	return m_hls_explorer->start(m_ref.path, getHttpHeaders(m_ref.path), forStart ? M3U8_AUTOSELECT_TIMEOUT_MS : M3U8_FETCH_TIMEOUT_MS);
 }
 
 void eServiceApp::cancelSubservicesExplorer() {
@@ -1339,7 +1340,7 @@ RESULT eServiceApp::start() {
 	if (options->HLSExplorer && options->autoSelectStream && !m_subservices_checked) {
 		/* the variant is picked from the master playlist: the player starts
 		 * when it has been read (subservicesExplored), the GUI goes on */
-		if (exploreSubservices()) {
+		if (exploreSubservices(true)) {
 			m_hls_start_pending = true;
 			return 0;
 		}
@@ -1450,8 +1451,24 @@ bool eServiceApp::isLiveStream() {
 	 * while it is reconnected (a first open that fails ends as before) */
 	if (!m_is_streaming || m_start_path.compare(0, 7, "file://") == 0)
 		return false;
-	if (!m_player_started)
+	if (!m_player_started) {
+		/* never played (m_player_start_time 0): a timeout of the first open
+		 * is tried twice more. A cold IPTV channel sends nothing for 15-20 s
+		 * to its first client and plays at the second open; gstplayer2 got
+		 * that reconnect (it starts before the open), exteplayer3 (it starts
+		 * after it) ended with -110 */
+		if (m_player_start_time == 0) {
+			if (m_live_reconnects > 0)
+				return m_live_reconnects < 2;
+			errorMessage e;
+			if (player->getErrorMessage(e) == 0 && e.code == -110) {
+				eDebug("[ServiceApp] the first open timed out, trying again");
+				return true;
+			}
+			return false;
+		}
 		return m_live_reconnects > 0;
+	}
 	return player->lengthMs() <= 0;
 }
 

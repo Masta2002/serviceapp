@@ -29,11 +29,12 @@ class HlsExplorer : public sigc::trackable {
 	struct Job {
 		std::string url;
 		HeaderMap headers;
+		int timeoutMs;
 		std::vector<M3U8StreamInfo> streams;
 		/* guards pump: the worker sends under it, cancel() clears it under it */
 		std::mutex lock;
 		eFixedMessagePump<std::shared_ptr<Job>>* pump;
-		Job(const std::string& url, const HeaderMap& headers) : url(url), headers(headers), pump(NULL) {}
+		Job(const std::string& url, const HeaderMap& headers, int timeoutMs) : url(url), headers(headers), timeoutMs(timeoutMs), pump(NULL) {}
 	};
 	eFixedMessagePump<std::shared_ptr<Job>> m_pump;
 	/* the running job; a result of any other job is a stale one */
@@ -45,9 +46,10 @@ class HlsExplorer : public sigc::trackable {
 public:
 	HlsExplorer();
 	~HlsExplorer();
-	/* starts reading url, unless that url is being read already; false if
-	 * the thread could not be started (nothing will be reported then) */
-	bool start(const std::string& url, const HeaderMap& headers);
+	/* starts reading url within timeoutMs, unless that url is being read
+	 * already; false if the thread could not be started (nothing will be
+	 * reported then) */
+	bool start(const std::string& url, const HeaderMap& headers, int timeoutMs = M3U8_FETCH_TIMEOUT_MS);
 	/* drops the running job: its result is never reported */
 	void cancel();
 	bool running() const { return m_job != nullptr; }

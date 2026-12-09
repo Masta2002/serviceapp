@@ -223,7 +223,9 @@ A network stream without a length whose player stops by itself (server or proxy
 closed the connection) is started again with a new player: after 0.5 s, then
 every 3 s, at most 5 times in a row; after a lost connection the count starts
 again after 30 s of playback. Audio track, dual mono and subtitle track are
-kept, `resolve://` urls are resolved again. Then evEOF, as before.
+kept, `resolve://` urls are resolved again. Then evEOF, as before. A first
+open that timed out (error -110, e.g. a cold IPTV channel that sends nothing to
+its first client for 15-20 s) is tried twice more, also before any playback.
 
 After a lost connection (an end with an error), FFmpeg bridges short drops of
 such an http stream itself from the next start on (`reconnect_streamed`,
@@ -334,6 +336,8 @@ The full list of commits of a version is in its [GitHub release](https://github.
 - the end of winding (seekTo(-1) of InfoBarSeek) lands 1 s before the end for every player, not at 0
 - the track, subtitle cue and picture directory code of exteplayer3 and gstplayer2 shared
 - debug log with the player output and the track and video details; setting "Player log" for the players' own log files
+- a first open of a stream that timed out (exteplayer3 -110) is tried twice more, as gstplayer2 already was
+- with "Auto select stream" the player waits at most 4 s (was 10 s) for the master playlist, then starts with the master url
 
 ### 0.6
 
