@@ -1150,7 +1150,8 @@ void eServiceApp::gotExtPlayerMessage(int message) {
 				}
 				if (m_live_reconnects < 5) {
 					m_live_reconnects++;
-					eDebug("[ServiceApp] live stream ended, reconnect %d/5", m_live_reconnects);
+					/* a stream that never played gets 2 tries (isLiveStream) */
+					eDebug("[ServiceApp] live stream ended, reconnect %d/%d", m_live_reconnects, !m_player_started && m_player_start_time == 0 ? 2 : 5);
 					m_live_reconnect_timer->start(m_live_reconnects == 1 ? 500 : 3000, true);
 					break;
 				}
@@ -1465,8 +1466,12 @@ bool eServiceApp::isLiveStream() {
 		 * that reconnect (it starts before the open), exteplayer3 (it starts
 		 * after it) ended with -110 */
 		if (m_player_start_time == 0) {
+			if (m_live_reconnects >= 2) {
+				eDebug("[ServiceApp] live stream: giving up after 2 reconnects, it never played");
+				return false;
+			}
 			if (m_live_reconnects > 0)
-				return m_live_reconnects < 2;
+				return true;
 			errorMessage e;
 			if (player->getErrorMessage(e) == 0 && e.code == -110) {
 				eDebug("[ServiceApp] the first open timed out, trying again");
