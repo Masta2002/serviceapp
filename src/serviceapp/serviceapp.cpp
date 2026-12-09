@@ -1301,6 +1301,13 @@ void eServiceApp::gotExtPlayerMessage(int message) {
 #endif
 			break;
 		}
+		case PlayerMessage::lengthChanged:
+			/* InfoBarSeek asks isCurrentlySeekable() again: the seek keys of a
+			 * film whose length came after signalEventUpdatedInfo() stayed off */
+			if (m_debug)
+				eDebug("eServiceApp::gotExtPlayerMessage - lengthChanged");
+			m_event(this, evSeekableStatusChanged);
+			break;
 		default:
 			if (m_debug)
 				eDebug("eServiceApp::gotExtPlayerMessage - unhandled message");

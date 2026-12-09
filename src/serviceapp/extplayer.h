@@ -140,6 +140,7 @@ struct PlayerMessage
 		chaptersChanged,       // the chapters of the input
 		coverAvailable,        // the embedded cover was written (--cover)
 		bufferingChanged,      // fill of the network buffer (gstplayer2 PLAYBACK_BUFFERING)
+		lengthChanged,         // a length became known (or went away)
 	};
 };
 
@@ -478,6 +479,7 @@ class PlayerBackend: public sigc::trackable, public eThread, public eMainloop, p
 			tSubtitleForcedOnly,
 			tPositionInterval,
 			bufferingChanged,
+			lengthChanged,
 		};
 		Message(int type)
 			:type(type), dataInt(0) {}
@@ -573,8 +575,14 @@ class PlayerBackend: public sigc::trackable, public eThread, public eMainloop, p
 			return;
 		if (mDebug && mLengthInMs != mseconds)
 			eDebug("PlayerBackend: length %d ms", mseconds);
+		bool wasKnown = mLengthInMs > 0;
 		mLengthInMs = mseconds;
 		mLengthZero = mseconds <= 0;
+		/* seekable or not: the GUI asks once, 1 s after the start; gstplayer2
+		 * starts before its preroll and a HLS VOD length came 2 s later, the
+		 * film could not be wound at all */
+		if ((mseconds > 0) != wasKnown)
+			mMessageMain.send(Message(Message::lengthChanged));
 	}
 	void recvPosition(int status, int mseconds){ if (!status) mPositionInMs = mseconds; }
 	void recvAudioTracksList(int status, std::vector<audioStream>& streams);
