@@ -2453,7 +2453,7 @@ std::string eServiceApp::getInfoString(int w) {
 	switch (w) {
 		case sUser + 12: {
 			errorMessage e;
-			if (!player->getErrorMessage(e))
+			if (!player->getLastErrorMessage(e))
 				return e.message;
 			return m_error_message;
 		}

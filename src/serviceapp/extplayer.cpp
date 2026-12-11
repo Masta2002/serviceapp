@@ -639,6 +639,17 @@ int PlayerBackend::getErrorMessage(errorMessage& error)
 	return 0;
 }
 
+int PlayerBackend::getLastErrorMessage(errorMessage& error)
+{
+	eSingleLocker l_(mStreamsLock);
+	if (!pLastErrorMessage)
+	{
+		return -1;
+	}
+	error = *pLastErrorMessage;
+	return 0;
+}
+
 /* The GUI asks for the track counts often (skin converters, the InfoBar on
  * every evUpdatedInfo); a wait blocked it up to 500 ms each time. The player
  * sends both lists at the start and again when they change (a_l, s_l), so

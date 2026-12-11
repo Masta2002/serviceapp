@@ -592,6 +592,12 @@ void GstPlayer::handleJsonOutput(cJSON *json)
 		/* TRANSLATORS: %s is the name of the missing GStreamer plugin */
 		snprintf(buf, sizeof(buf), SAPP_TR("GStreamer plugin %s is not available!"), name.c_str());
 		e.message = buf;
+		/* shown, but not the error the stream ends with: the plugin may be
+		 * missing only for a track that is not played (a subtitle codec).
+		 * If the stream cannot play, a fatal GST_ERROR follows. Before,
+		 * a later clean end counted as an end with an error (live
+		 * reconnect: lost connection) */
+		e.fatal = false;
 		recvErrorMessage(e);
 	}
 	else if (!strcmp(key, "GST_WARNING") || !strcmp(key, "PLAYBACK_REDIRECT"))

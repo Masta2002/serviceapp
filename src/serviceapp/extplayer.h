@@ -193,7 +193,11 @@ struct errorMessage
 {
 	int code;
 	std::string message;
-	errorMessage():code(-1){}
+	/* false: a message only (e.g. a GStreamer plugin missing for a track
+	 * that is not played); it is shown but the end of the stream is not
+	 * an end with an error */
+	bool fatal;
+	errorMessage():code(-1), fatal(true){}
 };
 
 /* FFmpeg's FFERRTAG, the HTTP errors of exteplayer3's FF_ERROR; gstplayer2's
@@ -500,7 +504,10 @@ class PlayerBackend: public sigc::trackable, public eThread, public eMainloop, p
 	std::optional<audioStream> pCurrentAudio;
 	std::optional<videoStream> pCurrentVideo;
 	std::optional<subtitleStream> pCurrentSubtitle;
+	/* the error the player ended with (fatal ones only); the last message
+	 * of any kind for the text of evUser+12 */
 	std::optional<errorMessage> pErrorMessage;
+	std::optional<errorMessage> pLastErrorMessage;
 
 	std::vector<audioStream> mAudioStreams;
 	std::vector<subtitleStream> mSubtitleStreams;
@@ -596,10 +603,12 @@ class PlayerBackend: public sigc::trackable, public eThread, public eMainloop, p
 	void recvSeekRelative(int status, int seconds){eDebug("PlayerBackend::recvSeekRelative %ds", seconds);}
 	void recvErrorMessage(errorMessage& message){
 		if (mDebug)
-			eDebug("PlayerBackend: error %d '%s'", message.code, message.message.c_str());
+			eDebug("PlayerBackend: %s %d '%s'", message.fatal ? "error" : "message", message.code, message.message.c_str());
 		{
 			eSingleLocker l_(mStreamsLock);
-			pErrorMessage = message;
+			pLastErrorMessage = message;
+			if (message.fatal)
+				pErrorMessage = message;
 		}
 		// evUser+12 in the main thread, the text is sUser+12
 		mMessageMain.send(Message(Message::error));
@@ -752,6 +761,8 @@ public:
 	int getLength(int& mseconds);
 	int getPlayPosition(int& mseconds);
 	int getErrorMessage(errorMessage& error);
+	/* the last message, also one that is not an error (for the text of evUser+12) */
+	int getLastErrorMessage(errorMessage& error);
 	/* length the player reported, 0 = none (live stream) */
 	int lengthMs() const { return mLengthInMs; }
 	/* exit code of the player process, -1 while it runs */
