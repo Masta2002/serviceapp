@@ -241,6 +241,11 @@ video, HTTP 400, 401, 403, 404 and other 4xx. The error of the player
 (`FF_ERROR`) is the text of `sUser+12` with evUser+12, also when the stream
 could not be opened at all.
 
+exteplayer3 189 reports a stall, a position that stands while it plays
+(`{"stall":...}`): the buffer fill (`sBuffer`) is 0 meanwhile and 100 again at
+its end, each with evBuffering, as gstplayer2 reports its buffer. A reconnect
+FFmpeg does by itself (`{"reconnect":...}`) is only logged: the player runs on.
+
 ## 🗂️ Resume, cut list and chapters
 
 Local files keep their marks, the last position and the length in the `.cuts`
@@ -340,6 +345,7 @@ The full list of commits of a version is in its [GitHub release](https://github.
 - with "Auto select stream" the player waits at most 4 s (was 10 s) for the master playlist, then starts with the master url
 - the audio channels in the track description follow the live channel count of the player, not the layout of the open (an ad break 5.1 -> 2.0, 7.1 DD+ listed as 5.1)
 - the seek keys follow a length that comes after the start (gstplayer2 starts before its preroll: a HLS VOD film could not be wound)
+- exteplayer3 189: a stall sets the buffer fill to 0 until it ends (`sBuffer`, evBuffering), its own reconnects are logged; no crash in the EPG lookup of a stream reference without an EPG cache
 
 ### 0.6
 

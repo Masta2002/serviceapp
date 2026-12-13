@@ -2727,7 +2727,8 @@ long long eStaticServiceAppInfo::getFileSize(const eServiceReference& ref) {
 
 RESULT eStaticServiceAppInfo::getEvent(const eServiceReference& ref, ePtr<eServiceEvent>& evt, time_t start_time) {
 #ifdef HAVE_EPG
-	if (ref.path.find("://") != std::string::npos) {
+	/* no EPG cache (yet) on some images: no event instead of a crash */
+	if (ref.path.find("://") != std::string::npos && eEPGCache::getInstance()) {
 		eServiceReference equivalentref(ref);
 		equivalentref.type = eServiceFactoryApp::idServiceMP3;
 		equivalentref.path.clear();
