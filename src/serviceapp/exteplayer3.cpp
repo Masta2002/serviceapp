@@ -45,6 +45,7 @@ const std::string  EXT3_HLS_DEFAULT_AUDIO          = "hls_default_audio";
 const std::string  EXT3_COVER                      = "cover";
 const std::string  EXT3_KEY                        = "key"; // #sapp_key=kid:key[,kid:key...]
 const std::string  EXT3_GRAPHIC_SUBS               = "graphic_subs"; // -G base directory, set by the plugin only
+const std::string  EXT3_LOG                        = "log"; // file of the "Player log", set by the plugin only
 const std::string  EXT3_ARGS_LIST                  = "args"; // cmdline like list of exteplayer3 arguments in a form "-arg1=value1-arg2=value2"
 
 SettingMap &ExtEplayer3Options::GetSettingMap()
@@ -96,6 +97,9 @@ ExtEplayer3Options::ExtEplayer3Options()
 	/* graphic subtitles (PGS, DVB, XSUB) as PNG files, -G (exteplayer3 63 and newer).
 	 * Own type: update() does not take it, a url cannot point it elsewhere */
 	settingMap[EXT3_GRAPHIC_SUBS]               = SettingEntry ("-G", "subdir");
+	/* "Player log": written by ServiceApp (exteplayer3 has no log file), the
+	 * levels go as -L NAME:level. Own type: a url cannot set it */
+	settingMap[EXT3_LOG]                        = SettingEntry ("-L", "logfile");
 	settingMap[EXT3_ARGS_LIST]                  = SettingEntry ("al", "argslist");
 }
 
@@ -224,11 +228,34 @@ static bool isInstalledPlayer(const std::string &path)
 	return false;
 }
 
+/* -L NAME:level of the "Player log". Warnings: FFmpeg's own messages from
+ * warning on (exteplayer3 prints its errors anyway); verbose: FFmpeg's info
+ * and the debug output of the main parts (level 10, not the per packet
+ * output of 20 and more). Not AUDIO_MGR, VIDEO_MGR and OUTPUT: at level 10
+ * they log every command, also the position polls (box test: 16000 of
+ * 18000 lines in 25 s) */
+static void appendLogLevelArgs(std::vector<std::string> &args, int level)
+{
+	if (level <= 0)
+		return;
+	args.push_back("-L");
+	args.push_back(level >= 2 ? "AV_DEBUG_LEVEL:32" : "AV_DEBUG_LEVEL:24");
+	if (level < 2)
+		return;
+	static const char *parts[] = {"FFMPEG", "CONTAINER", "PLAYBACK", "LINUXDVB", "SUBTITLE_MGR", "SUBTITLE"};
+	for (size_t i = 0; i < sizeof(parts) / sizeof(parts[0]); i++)
+	{
+		args.push_back("-L");
+		args.push_back(std::string(parts[i]) + "_DEBUG_LEVEL:10");
+	}
+}
+
 std::vector<std::string> ExtEplayer3::buildCommand()
 {
 	// TODO add all options
 	std::vector<std::string> args;
 	args.push_back("exteplayer3");
+	setLogFile(std::string());
 	size_t pos = mPath.find("&suburi=");
 	size_t pos1 = mPath.find("&cenc_decryption_key=");
 	if (pos1 != std::string::npos)
@@ -368,6 +395,11 @@ std::vector<std::string> ExtEplayer3::buildCommand()
 				args.push_back(std::to_string(EXT3_GRAPHIC_SUB_WIDTH));
 				args.push_back("-H");
 				args.push_back(std::to_string(EXT3_GRAPHIC_SUB_HEIGHT));
+			}
+			if (i->second.getType() == "logfile")
+			{
+				setLogFile(i->second.getValue());
+				appendLogLevelArgs(args, mPlayerOptions.logLevel);
 			}
 	}
 	return args;

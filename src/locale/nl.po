@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-27 23:17+0100\n"
+"POT-Creation-Date: 2026-12-07 11:55+0100\n"
 "PO-Revision-Date: 2020-06-01 00:24+0200\n"
 "Last-Translator: Frenske <voorzitter@openpli.org>\n"
 "Language-Team: DUTCH <translators@openpli.org>\n"
@@ -173,6 +173,9 @@ msgstr "Speel af met de ServiceGstPlayer"
 msgid "Player"
 msgstr "Speler"
 
+msgid "Player log"
+msgstr ""
+
 msgid "RTMP protocol implementation"
 msgstr "Implementatie van RTMP-protocol"
 
@@ -284,8 +287,17 @@ msgstr ""
 msgid "Variant of a HLS or DASH stream the player picks: Auto and Highest play the best one, Lowest the smallest."
 msgstr "Variant van een HLS- of DASH-stream die de speler kiest: Auto en Hoogste spelen de beste, Laagste de kleinste."
 
+msgid "Verbose"
+msgstr ""
+
 msgid "WMA software decoding"
 msgstr "WMA software decodering"
+
+msgid "Warnings"
+msgstr ""
+
+msgid "Write the own log of gstplayer2 and exteplayer3 to serviceapp-gstplayer2.log and serviceapp-exteplayer3.log next to the enigma2 debug logs. Only for finding errors: verbose writes a lot, the files grow with every playback."
+msgstr ""
 
 msgid "Yes"
 msgstr "Ja"

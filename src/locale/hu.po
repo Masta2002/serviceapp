@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: serviceapp v1.0\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-27 23:17+0100\n"
+"POT-Creation-Date: 2026-12-07 11:55+0100\n"
 "PO-Revision-Date: 2020-01-31 14:05+0100\n"
 "Last-Translator: Alec <alex1vagyok@gmail.com>\n"
 "Language-Team: Alec <alex1vagyok@gmail.com>\n"
@@ -173,6 +173,9 @@ msgstr "Lejátszás GstPlayer lejátszóval"
 msgid "Player"
 msgstr "Lejátszó"
 
+msgid "Player log"
+msgstr ""
+
 msgid "RTMP protocol implementation"
 msgstr "RTMP protokoll implementációja"
 
@@ -278,8 +281,17 @@ msgstr ""
 msgid "Variant of a HLS or DASH stream the player picks: Auto and Highest play the best one, Lowest the smallest."
 msgstr "A lejátszó által választott HLS vagy DASH változat: Automatikus és Legmagasabb a legjobbat, Legalacsonyabb a legkisebbet játssza."
 
+msgid "Verbose"
+msgstr ""
+
 msgid "WMA software decoding"
 msgstr "WMA szoftver dekódolás"
+
+msgid "Warnings"
+msgstr ""
+
+msgid "Write the own log of gstplayer2 and exteplayer3 to serviceapp-gstplayer2.log and serviceapp-exteplayer3.log next to the enigma2 debug logs. Only for finding errors: verbose writes a lot, the files grow with every playback."
+msgstr ""
 
 msgid "Yes"
 msgstr "Igen"

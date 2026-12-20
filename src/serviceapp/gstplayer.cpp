@@ -15,10 +15,13 @@ const std::string GST_SUBTITLE_ENABLED     = "subtitles_enabled";
 const std::string GST_KEY                  = "key";      // #sapp_key=kid:key[,kid:key...]
 const std::string GST_PLAYBIN3             = "playbin3"; // #sapp_playbin3=1
 const std::string GST_GRAPHIC_SUBS         = "graphic_subs"; // -G base directory, set by the plugin only
+const std::string GST_LOG                  = "log";          // --log file of the "Player log", set by the plugin only
 
 /* first gstplayer2 that switches subtitles off with s-1 and sends the track
  * details of exteplayer3 v188 */
 #define GSTPLAYER2_10026 10026
+/* first gstplayer2 with a log file of its own (--log, -L level) */
+#define GSTPLAYER2_10029 10029
 /* first gstplayer2 that reports the start / end of winding (PLAYBACK_TRICK_END) */
 #define GSTPLAYER2_10036 10036
 
@@ -39,6 +42,9 @@ GstPlayerOptions::GstPlayerOptions()
 	/* "gsub": picture subtitles as PNG files, -G <dir> -W <W>x<H>. Own type:
 	 * update() does not take it, a url cannot point it elsewhere */
 	settingMap[GST_GRAPHIC_SUBS]         = SettingEntry("-G", "subdir");
+	/* "Player log": the JSON lines and GStreamer's debug output in a file of
+	 * gstplayer2's own (10029). Own type: a url cannot set it */
+	settingMap[GST_LOG]                  = SettingEntry("--log", "logfile");
 }
 
 SettingMap &GstPlayerOptions::GetSettingMap()
@@ -132,7 +138,7 @@ void GstPlayerOptions::print() const
 		}
 		eDebug(ss.str().c_str(), it->first.c_str(), it->second.toString().c_str());
 	}
-	eDebug(" %-30s = %d (drmkey %d, playbin3 %d, gsub %d)", "gstplayer2 version", version, drmKey, playbin3, gsub);
+	eDebug(" %-30s = %d (drmkey %d, playbin3 %d, gsub %d, log level %d)", "gstplayer2 version", version, drmKey, playbin3, gsub, logLevel);
 }
 
 GstPlayer::GstPlayer(GstPlayerOptions& options): PlayerApp(STD_ERROR)
@@ -205,6 +211,17 @@ std::vector<std::string> GstPlayer::buildCommand()
 			args.push_back(mGraphicSubDir);
 			args.push_back("-W");
 			args.push_back(GST_GRAPHIC_SUB_WINDOW);
+		}
+		if (i->second.getType() == "logfile")
+		{
+			if (mPlayerOptions.logLevel <= 0 || mVersion < GSTPLAYER2_10029)
+				continue;
+			/* -L first: --log opens the file at once and names the level
+			 * known at that point in its first line */
+			args.push_back("-L");
+			args.push_back(std::to_string(mPlayerOptions.logLevel));
+			args.push_back(i->second.getAppArg());
+			args.push_back(i->second.getValue());
 		}
 		/* buffer duration 0 (the default of the setting): playbin's own 2 s.
 		 * "-d 0" is no time limit for queue2, only the size counts: a live
