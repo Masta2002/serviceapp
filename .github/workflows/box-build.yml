@@ -6,7 +6,7 @@ name: Box build
 
 on:
   push:
-    branches: [ci/box-build]
+    branches: [ci/box-build, ci/box-build-80]
   workflow_dispatch:
 
 permissions:
@@ -14,7 +14,7 @@ permissions:
 
 jobs:
   box:
-    name: openATV 8.1 armv7 build
+    name: openATV armv7 build
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
