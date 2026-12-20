@@ -8,7 +8,7 @@ msgstr ""
 "Project-Id-Version: \n"
 "Report-Msgid-Bugs-To: \n"
 "POT-Creation-Date: 2026-12-07 11:55+0100\n"
-"PO-Revision-Date: 2025-12-02 20:40+0100\n"
+"PO-Revision-Date: 2026-12-20 17:30+0100\n"
 "Last-Translator: Masta2002\n"
 "Language-Team: \n"
 "Language: de\n"
@@ -25,16 +25,16 @@ msgstr[0] "%d Millisekunde"
 msgstr[1] "%d Millisekunden"
 
 msgid "AAC software decoding"
-msgstr "AAC Software Decodierung"
+msgstr "AAC-Softwaredecodierung"
 
 msgid "AAC-LC"
 msgstr "AAC-LC"
 
 msgid "AC3 software decoding"
-msgstr "AC3 Software Decodierung"
+msgstr "AC3-Softwaredecodierung"
 
 msgid "AC3+ Passthrough fix delay"
-msgstr "AC3+ Passthrough fix Verzögerung"
+msgstr "Verzögerung für den AC3+-Passthrough-Fix"
 
 msgid "Auto"
 msgstr "Auto"
@@ -52,7 +52,7 @@ msgid "Buffer duration"
 msgstr "Pufferdauer"
 
 msgid "Buffer size"
-msgstr "Puffer Größe"
+msgstr "Puffergröße"
 
 msgid "Choose whether DTS / DTS-HD sound tracks should be transcoded to Dolby Digital or Dolby Digital +."
 msgstr "Legt fest, ob DTS-/DTS-HD-Tonspuren in Dolby Digital oder Dolby Digital + umgewandelt werden."
@@ -70,16 +70,16 @@ msgid "DTS / DTS-HD transcoding"
 msgstr "DTS-/DTS-HD-Umwandlung"
 
 msgid "DTS software decoding"
-msgstr "DTS Software Decodierung"
+msgstr "DTS-Softwaredecodierung"
 
 msgid "Debug"
 msgstr "Debug"
 
 msgid "Detecting exteplayer3 player ..."
-msgstr "Erkenne exteplayer3 player ..."
+msgstr "Erkenne den exteplayer3-Player ..."
 
 msgid "Detecting gstreamer player ..."
-msgstr "Erkenne gstreamer player ..."
+msgstr "Erkenne den GStreamer-Player ..."
 
 msgid "Dolby Digital"
 msgstr "Dolby Digital"
@@ -91,28 +91,28 @@ msgid "Dolby TrueHD transcoding"
 msgstr "Dolby-TrueHD-Umwandlung"
 
 msgid "EAC3 software decoding"
-msgstr "EAC3 Software Decodierung"
+msgstr "EAC3-Softwaredecodierung"
 
 msgid "Embedded subtitles"
 msgstr "Eingebettete Untertitel"
 
 msgid "Enable AC3+ passthrough fix"
-msgstr "AC3+ Passthrough fix aktivieren"
+msgstr "AC3+-Passthrough-Fix aktivieren"
 
 msgid "Enables AC3+ passthrough fix for Vu+ Ultimo4K / Duo4KSE."
-msgstr "Aktiviert den AC3+ Passthrough fix für Vu+ Ultimo4K / Duo4KSE."
+msgstr "Aktiviert den AC3+-Passthrough-Fix für Vu+ Ultimo4K / Duo4KSE."
 
 msgid "Enigma2 playback system"
-msgstr "Enigma2 Wiedergabesystem"
+msgstr "Enigma2-Wiedergabesystem"
 
 msgid ""
 "Enigma2 playback system was changed and Enigma2 should be restarted\n"
 "\n"
 "Do you want to restart it now?"
 msgstr ""
-"Enigma2-Wiedergabesystem wurde geändert und Enigma2 sollte neu gestartet werden\n"
+"Das Wiedergabesystem von Enigma2 wurde geändert, Enigma2 sollte neu gestartet werden.\n"
 "\n"
-"Möchten Sie es jetzt neu starten?"
+"Jetzt neu starten?"
 
 msgid "ExtEplayer3"
 msgstr "ExtEplayer3"
@@ -135,7 +135,7 @@ msgid "HE-AAC transcoding"
 msgstr "HE-AAC-Umwandlung"
 
 msgid "HLS Explorer"
-msgstr "HLS Explorer"
+msgstr "HLS-Explorer"
 
 msgid "HLS default audio only"
 msgstr "Nur Standard-Audiospur bei HLS"
@@ -147,13 +147,13 @@ msgid "Highest"
 msgstr "Höchste"
 
 msgid "LPCM injection"
-msgstr "LPCM injection"
+msgstr "LPCM-Injektion"
 
 msgid "Lowest"
 msgstr "Niedrigste"
 
 msgid "MP3 software decoding"
-msgstr "MP3 Software Decodierung"
+msgstr "MP3-Softwaredecodierung"
 
 msgid "No"
 msgstr "Nein"
@@ -162,7 +162,7 @@ msgid "Offer only the default audio track of a HLS stream instead of all of its 
 msgstr "Bietet bei einem HLS-Stream nur die Standard-Audiospur statt aller Sprachen an."
 
 msgid "Play with GStreamer's playbin3 instead of playbin. playbin is the default and plays HLS and DASH more reliably, playbin3 can help with some files."
-msgstr ""
+msgstr "Mit playbin3 von GStreamer statt mit playbin abspielen. playbin ist der Standard und spielt HLS und DASH zuverlässiger, playbin3 kann bei manchen Dateien helfen."
 
 msgid "Play with ServiceExtEplayer3"
 msgstr "Abspielen mit ServiceExtEplayer3"
@@ -174,25 +174,25 @@ msgid "Player"
 msgstr "Player"
 
 msgid "Player log"
-msgstr ""
+msgstr "Player-Log"
 
 msgid "RTMP protocol implementation"
-msgstr "RTMP Protokoll Implementierung"
+msgstr "RTMP-Protokollimplementierung"
 
 msgid "Resolving the stream address failed"
 msgstr "Die Adresse des Streams konnte nicht ermittelt werden"
 
 msgid "Select sink which you want to use."
-msgstr "Wählen Sie den Sink der verwendet werden soll."
+msgstr "Legt den Sink fest, der verwendet wird."
 
 msgid "Select the delay that will be used for AC3+ Passthrough fix."
-msgstr "Wähle die Verzögerung aus, die für die AC3+ Passthrough fix verwendet werden soll."
+msgstr "Legt die Verzögerung für den AC3+-Passthrough-Fix fest."
 
 msgid "Select the player which will be used for Enigma2 playback."
-msgstr "Wählen Sie den Player der für die Enigma2 Wiedergabe verwendet werden soll."
+msgstr "Legt den Player fest, der für die Wiedergabe in Enigma2 verwendet wird."
 
 msgid "Select the player which will be used in serviceapp for Enigma2 playback."
-msgstr "Wählen Sie den Player der in der Serviceapp für die Enigma2 Wiedergabe verwendet werden soll."
+msgstr "Legt den Player fest, den ServiceApp für die Wiedergabe in Enigma2 verwendet."
 
 msgid "ServiceApp"
 msgstr "ServiceApp"
@@ -213,85 +213,85 @@ msgid "ServiceMp3 (%s)"
 msgstr "ServiceMp3 (%s)"
 
 msgid "Set buffer duration in seconds."
-msgstr "Setze die Pufferdauer in Sekunden fest."
+msgstr "Pufferdauer in Sekunden."
 
 msgid "Set buffer size in kilobytes."
-msgstr "Setze die Puffergröße in Kilobytes."
+msgstr "Puffergröße in Kilobyte."
 
 msgid "Set connection speed in kb/s, according to which you want to have streams auto-selected"
-msgstr "Setze Verbindungsgeschwindigkeit in kb/s, je nachdem, welche Streams automatisch ausgewählt werden sollen"
+msgstr "Verbindungsgeschwindigkeit in kb/s, nach der Streams automatisch ausgewählt werden"
 
 msgid "Set which RTMP protocol implementation will be used for playback of RTMP streams"
-msgstr "Lege fest, welche RTMP-Protokollimplementierung für die Wiedergabe von RTMP-Streams verwendet wird"
+msgstr "Legt fest, welche RTMP-Protokollimplementierung RTMP-Streams abspielt"
 
 msgid "Sink"
 msgstr "Sink"
 
 msgid "Software decoder use LPCM for injection (otherwise wav PCM will be used)"
-msgstr "Software-Decoder verwenden LPCM für die Injektion (andernfalls wird wav PCM verwendet)"
+msgstr "Der Software-Decoder speist LPCM ein (sonst WAV-PCM)"
 
 msgid "Stereo downmix"
-msgstr "Stereo downmix"
+msgstr "Stereo-Downmix"
 
 msgid "Stop playing this movie?"
-msgstr "Filmwiedergabe stoppen?"
+msgstr "Wiedergabe beenden?"
 
 msgid "To AAC ADTS"
-msgstr "Zu AAC ADTS"
+msgstr "Nach AAC ADTS"
 
 msgid "To AAC LATM"
-msgstr "Zu AAC LATM"
+msgstr "Nach AAC LATM"
 
 msgid "Turn on AAC software decoding."
-msgstr "Aktiviere die AAC Softwaredecodierung."
+msgstr "Schaltet die AAC-Softwaredecodierung ein."
 
 msgid "Turn on AC3 software decoding."
-msgstr "Aktiviere die AC3 Softwaredecodierung."
+msgstr "Schaltet die AC3-Softwaredecodierung ein."
 
 msgid "Turn on DTS software decoding."
-msgstr "Aktiviere die DTS Softwaredecodierung."
+msgstr "Schaltet die DTS-Softwaredecodierung ein."
 
 msgid "Turn on EAC3 software decoding."
-msgstr "Aktiviere die EAC3 Softwaredecodierung."
+msgstr "Schaltet die EAC3-Softwaredecodierung ein."
 
 msgid "Turn on MP3 software decoding."
-msgstr "Aktiviere die MP3 Softwaredecodierung."
+msgstr "Schaltet die MP3-Softwaredecodierung ein."
 
 msgid "Turn on WMA1, WMA2, WMA/PRO software decoding."
-msgstr "Aktiviere die WMA1, WMA2, WMA/PRO Softwaredecodierung."
+msgstr "Schaltet die Softwaredecodierung von WMA1, WMA2 und WMA/PRO ein."
 
 msgid "Turn on auto-selection of streams according to set Connection speed."
-msgstr "Aktiviere die automatische Auswahl von Streams entsprechend der eingestellten Verbindungsgeschwindigkeit."
+msgstr "Wählt Streams automatisch nach der eingestellten Verbindungsgeschwindigkeit aus."
 
 msgid "Turn on debug messages"
-msgstr "Debug Meldungen aktivieren"
+msgstr "Schaltet Debug-Meldungen ein"
 
 msgid "Turn on downmix to stereo, when software decoding is in use"
-msgstr "Schalte Downmix auf Stereo ein, wenn Software-Decodierung verwendet wird"
+msgstr "Mischt bei Softwaredecodierung auf Stereo herunter"
 
 msgid "Turn on explorer to retrieve different quality streams from HLS variant playlist and select them via subservices."
-msgstr "Aktiviere Explorer, um Streams unterschiedlicher Qualität aus der HLS Varianten Wiedergabeliste abzurufen und sie über Unterdienste auszuwählen."
+msgstr "Schaltet den Explorer ein, der die Streams unterschiedlicher Qualität aus der HLS-Varianten-Playlist holt und als Unterdienste zur Auswahl stellt."
 
 msgid "Turn on the embedded subtitles support."
-msgstr "Aktiviere Unterstützung für eingebettete Untertitel."
+msgstr "Schaltet die Unterstützung für eingebettete Untertitel ein."
 
 msgid "Use playbin3"
-msgstr ""
+msgstr "playbin3 verwenden"
 
 msgid "Variant of a HLS or DASH stream the player picks: Auto and Highest play the best one, Lowest the smallest."
 msgstr "Variante eines HLS- oder DASH-Streams, die der Player wählt: Auto und Höchste spielen die beste, Niedrigste die kleinste."
 
 msgid "Verbose"
-msgstr ""
+msgstr "Ausführlich"
 
 msgid "WMA software decoding"
-msgstr "WMA Software Decodierung"
+msgstr "WMA-Softwaredecodierung"
 
 msgid "Warnings"
-msgstr ""
+msgstr "Warnungen"
 
 msgid "Write the own log of gstplayer2 and exteplayer3 to serviceapp-gstplayer2.log and serviceapp-exteplayer3.log next to the enigma2 debug logs. Only for finding errors: verbose writes a lot, the files grow with every playback."
-msgstr ""
+msgstr "Schreibt das eigene Log von gstplayer2 und exteplayer3 nach serviceapp-gstplayer2.log und serviceapp-exteplayer3.log neben die Debug-Logs von enigma2. Nur zur Fehlersuche: „Ausführlich“ schreibt sehr viel, die Dateien wachsen mit jeder Wiedergabe."
 
 msgid "Yes"
 msgstr "Ja"
