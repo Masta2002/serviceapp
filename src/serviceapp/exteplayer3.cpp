@@ -772,6 +772,16 @@ void ExtEplayer3::handleJsonOutput(cJSON *json)
 	{
 		recvWindEnd(cJsonGetInt(value, "dir"));
 	}
+	else if (!strcmp(key, "PLAYBACK_TRICK_FAILED"))
+	{
+		/* exteplayer3 189: the server sends data from before the range asked
+		 * for (Xtream catch-up), no step of its own trick play can work. The
+		 * picture stands until play ("c"); EPLAYER3_EXTENDED follows with
+		 * "trick":0, so the next key press winds with jumps. Only logged:
+		 * evEOF / evSOF would make InfoBarSeek seek to the end / the start. */
+		eWarning("ExtEPlayer3::handleJsonOutput - %s trick play failed on this server, the picture stands until play",
+			cJsonGetInt(value, "dir") < 0 ? "backward" : "forward");
+	}
 	else if (!strcmp(key, "EPLAYER3_EXTENDED"))
 	{
 		mCanWind = cJsonGetInt(value, "trick") != 0;
@@ -813,6 +823,34 @@ void ExtEplayer3::handleJsonOutput(cJSON *json)
 	{
 		/* dual mono: {"a_m":{"m":2,"sts":0}} */
 		recvAudioChannel(cJsonGetInt(value, "sts"), cJsonGetInt(value, "m", 1));
+	}
+	else if (!strcmp(key, "stall"))
+	{
+		/* exteplayer3 189: the position stands while it plays (EP3_STALL_MS,
+		 * 2 s by default), {"stall":{"s":1,"ahead":<ms>}}, and runs again,
+		 * {"stall":{"s":0,"ms":<ms>,"bytes":<n>}}: the buffer is empty (0 %)
+		 * meanwhile, full again (100 %) at the end, as gstplayer2 reports it */
+		if (cJsonGetInt(value, "s", -1) == 1)
+		{
+			eWarning("ExtEPlayer3::handleJsonOutput - stall: the position stands, %.0f ms read ahead",
+				cJsonGetDouble(value, "ahead", -1));
+			recvBuffering(0);
+		}
+		else if (cJsonGetInt(value, "s", -1) == 0)
+		{
+			eWarning("ExtEPlayer3::handleJsonOutput - stall ended after %.0f ms, %.0f bytes read meanwhile",
+				cJsonGetDouble(value, "ms", -1), cJsonGetDouble(value, "bytes", -1));
+			recvBuffering(100);
+		}
+	}
+	else if (!strcmp(key, "reconnect"))
+	{
+		/* exteplayer3 189: FFmpeg opens the http connection again by itself,
+		 * {"reconnect":{"at":<byte offset>,"delay":<s>}}; the player keeps
+		 * running, so it is no end of the stream for the reconnects of the
+		 * service: only logged */
+		eWarning("ExtEPlayer3::handleJsonOutput - the player reconnects at byte %.0f in %d s",
+			cJsonGetDouble(value, "at", -1), cJsonGetInt(value, "delay", -1));
 	}
 	else if (!strcmp(key, "FF_ERROR"))
 	{
