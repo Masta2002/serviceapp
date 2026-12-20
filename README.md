@@ -245,6 +245,8 @@ exteplayer3 189 reports a stall, a position that stands while it plays
 (`{"stall":...}`): the buffer fill (`sBuffer`) is 0 meanwhile and 100 again at
 its end, each with evBuffering, as gstplayer2 reports its buffer. A reconnect
 FFmpeg does by itself (`{"reconnect":...}`) is only logged: the player runs on.
+So is `PLAYBACK_TRICK_FAILED` (its own fast forward / rewind cannot work on
+the server): the picture stands until play, the next key press winds with jumps.
 
 ## 🗂️ Resume, cut list and chapters
 
@@ -356,7 +358,7 @@ The full list of commits of a version is in its [GitHub release](https://github.
 - **live streams** that end by themselves are reconnected (no endless loop for films without a length), player errors shown as messages, CENC keys per KID from the url (`#sapp_key=`)
 - recording of 5001/5002 streams, resume and cut list for local files, picture size from the decoder, many crash fixes from the other ServiceApp forks
 - security: `sapp_args` can no longer start any program, a stack overflow in the HLS master fetch fixed
-- **translations:** 29 languages, all complete: new ar, bg, bs, cs, da, el, es, fa, hr, nb, pt_BR, ro, sk, sr, sv, zh_CN; nl installed; every visible text translatable, also those of the C++ part
+- **translations:** 29 languages, all complete: new ar, bg, bs, cs, da, el, es, fa, hr, nb, pt_BR, ro, sk, sr, sv, zh_CN; nl installed; every visible text translatable, also those of the C++ part; `updateallpo.sh` 1.5: a failed pot build no longer empties the translations, one xgettext run per file list
 - CI: compile check, autotools build, static analysis, ruff, translations, hygiene, SonarCloud, release on a version change
 
 ## 🙏 Credits

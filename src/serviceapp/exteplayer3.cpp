@@ -772,6 +772,16 @@ void ExtEplayer3::handleJsonOutput(cJSON *json)
 	{
 		recvWindEnd(cJsonGetInt(value, "dir"));
 	}
+	else if (!strcmp(key, "PLAYBACK_TRICK_FAILED"))
+	{
+		/* exteplayer3 189: the server sends data from before the range asked
+		 * for (Xtream catch-up), no step of its own trick play can work. The
+		 * picture stands until play ("c"); EPLAYER3_EXTENDED follows with
+		 * "trick":0, so the next key press winds with jumps. Only logged:
+		 * evEOF / evSOF would make InfoBarSeek seek to the end / the start. */
+		eWarning("ExtEPlayer3::handleJsonOutput - %s trick play failed on this server, the picture stands until play",
+			cJsonGetInt(value, "dir") < 0 ? "backward" : "forward");
+	}
 	else if (!strcmp(key, "EPLAYER3_EXTENDED"))
 	{
 		mCanWind = cJsonGetInt(value, "trick") != 0;
