@@ -47,21 +47,32 @@ done
 
 # 3. pot up to date (same xgettext call as updateallpo.sh)
 tmp=$(mktemp -d)
-find .. -name "*.py" -exec xgettext --no-wrap -L Python --from-code=UTF-8 -kpgettext:1c,2 -k_ngettext:1,2 \
-	--add-comments="TRANSLATORS:" -d ServiceApp -s -o "$tmp/py.pot" {} + 2> "$tmp/xgettext.log"
+# one xgettext run over a file list each ("find -exec ... +" may split the
+# list into several runs that overwrite the output); its exit status counts
+find .. -name "*.py" > "$tmp/py.files"
+find ../serviceapp \( -name "*.cpp" -o -name "*.h" \) > "$tmp/cpp.files"
+potok=1
+xgettext --no-wrap -L Python --from-code=UTF-8 -kpgettext:1c,2 -k_ngettext:1,2 \
+	--add-comments="TRANSLATORS:" -d ServiceApp -s -f "$tmp/py.files" -o "$tmp/py.pot" 2> "$tmp/xgettext.log" || potok=""
 # texts of the C++ part: SAPP_TR("...")
-find ../serviceapp \( -name "*.cpp" -o -name "*.h" \) -exec xgettext --no-wrap -L C++ --from-code=UTF-8 -kSAPP_TR \
-	--add-comments="TRANSLATORS:" -d ServiceApp -s -o "$tmp/cpp.pot" {} + 2>> "$tmp/xgettext.log"
-if [ -f "$tmp/cpp.pot" ]; then
-	msgcat --no-wrap --use-first "$tmp/py.pot" "$tmp/cpp.pot" -o "$tmp/all.pot"
+xgettext --no-wrap -L C++ --from-code=UTF-8 -kSAPP_TR \
+	--add-comments="TRANSLATORS:" -d ServiceApp -s -f "$tmp/cpp.files" -o "$tmp/cpp.pot" 2>> "$tmp/xgettext.log" || potok=""
+if [ -n "$potok" ] && [ -s "$tmp/py.pot" ]; then
+	if [ -f "$tmp/cpp.pot" ]; then
+		msgcat --no-wrap --use-first "$tmp/py.pot" "$tmp/cpp.pot" -o "$tmp/all.pot" || potok=""
+	else
+		cp "$tmp/py.pot" "$tmp/all.pot"
+	fi
 else
-	cp "$tmp/py.pot" "$tmp/all.pot"
+	potok=""
 fi
-msguniq --no-wrap --no-location -s -o "$tmp/new.pot" "$tmp/all.pot"
-sed -i 's/CHARSET/UTF-8/' "$tmp/new.pot"
-grep -v '^"POT-Creation-Date:' "$tmp/new.pot" > "$tmp/new.cmp"
-grep -v '^"POT-Creation-Date:' ServiceApp.pot > "$tmp/old.cmp"
-if ! diff -u "$tmp/old.cmp" "$tmp/new.cmp" > "$tmp/pot.diff"; then
+[ -n "$potok" ] && { msguniq --no-wrap --no-location -s -o "$tmp/new.pot" "$tmp/all.pot" || potok=""; }
+if [ -z "$potok" ]; then
+	err ServiceApp.pot "xgettext / msgcat / msguniq failed: $(head -3 "$tmp/xgettext.log" | tr '\n' ' ')"
+elif sed -i 's/CHARSET/UTF-8/' "$tmp/new.pot" &&
+	grep -v '^"POT-Creation-Date:' "$tmp/new.pot" > "$tmp/new.cmp" &&
+	grep -v '^"POT-Creation-Date:' ServiceApp.pot > "$tmp/old.cmp" &&
+	! diff -u "$tmp/old.cmp" "$tmp/new.cmp" > "$tmp/pot.diff"; then
 	err ServiceApp.pot "out of date with the _() strings: run updateallpo.sh in src/locale"
 	head -40 "$tmp/pot.diff"
 fi

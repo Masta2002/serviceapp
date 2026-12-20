@@ -1,4 +1,4 @@
-AC_INIT([serviceapp], [0.6], [mx3ldev@gmail.com])
+AC_INIT([serviceapp], [0.7], [mx3ldev@gmail.com])
 AM_INIT_AUTOMAKE([subdir-objects foreign dist-bzip2 no-define tar-pax])
 AC_CONFIG_MACRO_DIR([m4])
 LT_INIT
@@ -82,6 +82,19 @@ AC_COMPILE_IFELSE(
     ],[
         AC_MSG_RESULT([yes])
         AC_DEFINE([HAVE_SERVICE_BITRATE])
+    ],[
+        AC_MSG_RESULT([no])
+    ])
+
+dnl evGstreamerPlayStarted ends the buffer indicator of the InfoBar
+dnl (openATV, OE-A images), for gstplayer2 PLAYBACK_BUFFERING
+AC_MSG_CHECKING([for evGstreamerPlayStarted in iservice.h])
+AC_COMPILE_IFELSE(
+    [AC_LANG_PROGRAM([#include <enigma2/lib/service/iservice.h>],
+        [int e = iPlayableService::evGstreamerPlayStarted; (void)e;])
+    ],[
+        AC_MSG_RESULT([yes])
+        AC_DEFINE([HAVE_EV_GSTREAMER_PLAY_STARTED])
     ],[
         AC_MSG_RESULT([no])
     ])

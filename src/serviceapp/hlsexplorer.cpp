@@ -14,7 +14,7 @@ HlsExplorer::~HlsExplorer() {
 
 void HlsExplorer::run(std::shared_ptr<Job> job) {
 	/* only the job's own copies of url and headers: the service may be gone */
-	M3U8VariantsExplorer ve(job->url, job->headers);
+	M3U8VariantsExplorer ve(job->url, job->headers, job->timeoutMs);
 	std::vector<M3U8StreamInfo> streams = ve.getStreams();
 	std::lock_guard<std::mutex> guard(job->lock);
 	if (!job->pump)
@@ -23,11 +23,11 @@ void HlsExplorer::run(std::shared_ptr<Job> job) {
 	job->pump->send(job);
 }
 
-bool HlsExplorer::start(const std::string& url, const HeaderMap& headers) {
+bool HlsExplorer::start(const std::string& url, const HeaderMap& headers, int timeoutMs) {
 	if (m_job && m_job->url == url)
 		return true; // the same playlist is read already, its result comes
 	cancel();
-	std::shared_ptr<Job> job = std::make_shared<Job>(url, headers);
+	std::shared_ptr<Job> job = std::make_shared<Job>(url, headers, timeoutMs);
 	job->pump = &m_pump;
 	try {
 		std::thread(HlsExplorer::run, job).detach();

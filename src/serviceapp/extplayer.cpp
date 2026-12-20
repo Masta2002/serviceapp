@@ -25,8 +25,144 @@ void PlayerApp::handleJsonStr(const std::string& data)
  * the parser starts again after its end */
 static const size_t MAX_LINE_LENGTH = 256 * 1024;
 
+/* the longest part of a player line that goes to the debug log */
+static const int LOG_LINE_MAX = 2000;
+
+/* the first key of a JSON line: {"J":{...}} -> J, empty for other text */
+static std::string firstJsonKey(const char *data, size_t len)
+{
+	if (len > 2 && data[0] == '{' && data[1] == '"')
+	{
+		const char *end = (const char *)memchr(data + 2, '"', len - 2);
+		if (end)
+			return std::string(data + 2, end - (data + 2));
+	}
+	return std::string();
+}
+
+/* the polls: the position several times a second, the byte counters every
+ * second; left out of both logs */
+static bool isPollAnswer(const std::string &key)
+{
+	return key == "J" || key == "BR" || key == "BITRATE";
+}
+
+static size_t trimLine(const char *data, size_t len)
+{
+	while (len > 0 && (data[len - 1] == '\r' || data[len - 1] == '\n'))
+		len--;
+	return len;
+}
+
+void PlayerApp::outputLine(const char *data, size_t len)
+{
+	if (mLogOutput)
+		logLine(data, len);
+	if (mLogFile)
+		writeLogFile(data, len);
+}
+
+void PlayerApp::openLogFile(const std::vector<std::string> &args)
+{
+	closeLogFile();
+	if (mLogFilePath.empty())
+		return;
+	mLogFile = fopen(mLogFilePath.c_str(), "a");
+	if (!mLogFile)
+	{
+		eWarning("PlayerApp::openLogFile - cannot open %s", mLogFilePath.c_str());
+		return;
+	}
+	setvbuf(mLogFile, NULL, _IOLBF, 0);
+	std::string cmd;
+	for (size_t i = 0; i < args.size(); i++)
+		cmd += (i ? " " : "") + args[i];
+	std::string line = "---- " + cmd;
+	writeLogFile(line.data(), line.size());
+}
+
+void PlayerApp::closeLogFile()
+{
+	if (mLogFile)
+	{
+		fclose(mLogFile);
+		mLogFile = NULL;
+	}
+}
+
+void PlayerApp::writeLogFile(const char *data, size_t len)
+{
+	len = trimLine(data, len);
+	if (len == 0 || isPollAnswer(firstJsonKey(data, len)))
+		return;
+	struct timespec ts;
+	struct tm tm;
+	clock_gettime(CLOCK_REALTIME, &ts);
+	localtime_r(&ts.tv_sec, &tm);
+	fprintf(mLogFile, "%02d:%02d:%02d.%03ld %.*s\n", tm.tm_hour, tm.tm_min, tm.tm_sec, ts.tv_nsec / 1000000, (int)len, data);
+}
+
+void PlayerApp::logLine(const char *data, size_t len)
+{
+	len = trimLine(data, len);
+	if (len == 0)
+		return;
+	int n = len > (size_t)LOG_LINE_MAX ? LOG_LINE_MAX : (int)len;
+	if (data[0] != '{')
+	{
+		// debug text of the player
+		eDebug("PlayerApp: player: %.*s%s", n, data, n < (int)len ? " ..." : "");
+		return;
+	}
+	/* the polls are left out, the length and the live audio track only when
+	 * the answer changed */
+	std::string key = firstJsonKey(data, len);
+	if (isPollAnswer(key))
+		return;
+	std::string *last = key == "PLAYBACK_LENGTH" ? &mLastLength : key == "a_c" ? &mLastAudioCurrent : NULL;
+	if (last)
+	{
+		if (last->compare(0, std::string::npos, data, len) == 0)
+			return;
+		last->assign(data, len);
+	}
+	eDebug("PlayerApp: > %.*s%s", n, data, n < (int)len ? " ..." : "");
+}
+
+void PlayerApp::logRaw(const char *data, int len)
+{
+	/* the output channel that is not parsed, line by line: a pipe delivers
+	 * exteplayer3's printf output in blocks, a line can end in the next one */
+	int start = 0;
+	for (int i = 0; i < len; i++)
+	{
+		if (data[i] == '\n')
+		{
+			if (!mRawPartial.empty())
+			{
+				mRawPartial.append(data + start, i - start);
+				outputLine(mRawPartial.data(), mRawPartial.size());
+				mRawPartial.clear();
+			}
+			else if (i > start)
+				outputLine(data + start, i - start);
+			start = i + 1;
+		}
+	}
+	if (start < len)
+	{
+		mRawPartial.append(data + start, len - start);
+		if (mRawPartial.size() > (size_t)LOG_LINE_MAX)
+		{
+			outputLine(mRawPartial.data(), mRawPartial.size());
+			mRawPartial.clear();
+		}
+	}
+}
+
 void PlayerApp::handleLine(const char *data, size_t len)
 {
+	outputLine(data, len);
 	/* a line that is not JSON (e.g. debug text on the same stderr channel)
 	 * is dropped alone */
 	if (len > 0 && data[0] == '{')
@@ -84,6 +220,10 @@ void PlayerApp::stderrData(const char *data, int len)
 	{
 		handleOutput(data, len);
 	}
+	else if ((mLogOutput || mLogFile) && len > 0)
+	{
+		logRaw(data, len);
+	}
 }
 
 void PlayerApp::stdoutData(const char *data, int len)
@@ -92,6 +232,10 @@ void PlayerApp::stdoutData(const char *data, int len)
 	if (parseOutput == STD_OUTPUT && len > 0)
 	{
 		handleOutput(data, len);
+	}
+	else if ((mLogOutput || mLogFile) && len > 0)
+	{
+		logRaw(data, len);
 	}
 }
 
@@ -102,6 +246,16 @@ void PlayerApp::appClosed(int retval)
 		handleLine(jsonstr.data(), jsonstr.size());
 	jsonstr.clear();
 	mDiscardLine = false;
+	if (!mRawPartial.empty())
+		outputLine(mRawPartial.data(), mRawPartial.size());
+	mRawPartial.clear();
+	if (mLogFile)
+	{
+		char line[64];
+		int n = snprintf(line, sizeof(line), "---- ended with %d", retval);
+		writeLogFile(line, n);
+		closeLogFile();
+	}
 	handleProcessStopped(retval);
 }
 
@@ -109,11 +263,15 @@ int PlayerApp::processStart(eMainloop *context)
 {
 	jsonstr.clear();
 	mDiscardLine = false;
+	mLastLength.clear();
+	mLastAudioCurrent.clear();
+	mRawPartial.clear();
 	console = new eConsoleContainer();
 	CONNECT(console->appClosed, PlayerApp::appClosed);
 	CONNECT(console->stdoutData, PlayerApp::stdoutData);
 	CONNECT(console->stderrData, PlayerApp::stderrData);
 	const std::vector<std::string> args = buildCommand();
+	openLogFile(args);
 	eDebugNoNewLine("PlayerApp::processStart: ");
 	std::vector<const char *> cargs(args.size()+1);
 	for (size_t i=0; i <= args.size(); i++)
@@ -145,6 +303,8 @@ int PlayerApp::processSend(const std::string& data)
 		/* position, length and live audio polls: the next tick asks again,
 		 * they may go while the player does not read its stdin */
 		bool poll = data == "j\n" || data == "l\n" || data == "ac\n";
+		if (mLogOutput && !poll && data != "BR\n")
+			eDebug("PlayerApp: < %.*s", (int)(data.length() - (!data.empty() && data[data.length() - 1] == '\n')), data.c_str());
 		console->write(data.c_str(), data.length(), poll);
 		return 0;
 	}
@@ -330,6 +490,19 @@ void PlayerBackend::recvBitrate(int64_t videoBytes, int64_t audioBytes)
 	mBitrateLastMs = now;
 	mBitrateLastVideoBytes = videoBytes;
 	mBitrateLastAudioBytes = audioBytes;
+	logBitrate();
+}
+
+void PlayerBackend::logBitrate()
+{
+	// every 10 s: the measurement runs every second
+	if (!mDebug || mVideoKbps < 0)
+		return;
+	const int64_t now = monotonicMs();
+	if (mBitrateLogMs && now - mBitrateLogMs < 10000)
+		return;
+	mBitrateLogMs = now;
+	eDebug("PlayerBackend: live bit rate video %d kbit/s, audio %d kbit/s", (int)mVideoKbps, (int)mAudioKbps);
 }
 
 int PlayerBackend::start(const std::string& path, const std::map<std::string,std::string>& headers)
@@ -463,6 +636,17 @@ int PlayerBackend::getErrorMessage(errorMessage& error)
 		return -1;
 	}
 	error = *pErrorMessage;
+	return 0;
+}
+
+int PlayerBackend::getLastErrorMessage(errorMessage& error)
+{
+	eSingleLocker l_(mStreamsLock);
+	if (!pLastErrorMessage)
+	{
+		return -1;
+	}
+	error = *pLastErrorMessage;
 	return 0;
 }
 
@@ -766,6 +950,12 @@ void PlayerBackend::gotMessage(const PlayerBackend::Message& message)
 		case Message::coverAvailable:
 			gotPlayerMessage(PlayerMessage::coverAvailable);
 			break;
+		case Message::bufferingChanged:
+			gotPlayerMessage(PlayerMessage::bufferingChanged);
+			break;
+		case Message::lengthChanged:
+			gotPlayerMessage(PlayerMessage::lengthChanged);
+			break;
 		case Message::tGetLength:
 			if(mDebug)
 				eDebug("PlayerBackend::gotMessage - tGetLength");
@@ -837,8 +1027,7 @@ void PlayerBackend::gotMessage(const PlayerBackend::Message& message)
 			gotPlayerMessage(PlayerMessage::windEnd);
 			break;
 		case Message::subtitleAvailable:
-			if(mDebug)
-				eDebug("PlayerBackend::gotMessage - subtitleAvailable");
+			// every cue: the cue itself is in the log of the player output
 			gotPlayerMessage(PlayerMessage::subtitleAvailable);
 			break;
 		default:
@@ -936,6 +1125,44 @@ void PlayerBackend::recvResumed(int status)
 	}
 }
 
+/* ServiceApp debug: a track or the video in one line */
+static void logAudioTrack(const char *what, const audioStream &a)
+{
+	eDebug("PlayerBackend: %s id %d lang '%s' codec '%s' '%s' channels %d '%s' title '%s' %d Hz %d bit/s",
+		what, a.id, a.language_code.c_str(), a.description.c_str(), a.codec_name.c_str(), a.channels,
+		a.channel_layout.c_str(), a.title.c_str(), a.sample_rate, a.bitrate);
+}
+
+static void logSubtitleTrack(const subtitleStream &s)
+{
+	eDebug("PlayerBackend: subtitle track id %d lang '%s' codec '%s' forced %d title '%s'",
+		s.id, s.language_code.c_str(), s.description.c_str(), s.forced, s.title.c_str());
+}
+
+static bool sameVideo(const videoStream &a, const videoStream &b)
+{
+	return a.id == b.id && a.description == b.description && a.width == b.width && a.height == b.height
+		&& a.framerate == b.framerate && a.progressive == b.progressive && a.gamma == b.gamma
+		&& a.profile == b.profile && a.bit_depth == b.bit_depth && a.bitrate == b.bitrate
+		&& a.dolby_vision == b.dolby_vision && a.sar_num == b.sar_num && a.sar_den == b.sar_den;
+}
+
+static void logVideo(const videoStream &v)
+{
+	static const char *gamma[] = {"SDR", "HDR", "HDR10", "HLG"};
+	eDebug("PlayerBackend: video id %d codec '%s' %dx%d framerate %d progressive %d %s profile '%s' %d bit"
+		" Dolby Vision %d aspect %d:%d %d bit/s",
+		v.id, v.description.c_str(), v.width, v.height, v.framerate, v.progressive,
+		v.gamma >= 0 && v.gamma <= 3 ? gamma[v.gamma] : "gamma unknown", v.profile.c_str(), v.bit_depth,
+		v.dolby_vision, v.sar_num, v.sar_den, v.bitrate);
+}
+
+void PlayerBackend::setDebug(bool debug)
+{
+	mDebug = debug;
+	pPlayer->setLogOutput(debug);
+}
+
 void PlayerBackend::recvAudioTracksList(int status, std::vector<audioStream>& streams)
 {
 	if(!status)
@@ -955,6 +1182,12 @@ void PlayerBackend::recvAudioTracksList(int status, std::vector<audioStream>& st
 					i->codec_name = l->second.codec_name;
 			}
 			mAudioListKnown = true;
+			if (mDebug)
+			{
+				eDebug("PlayerBackend: %zu audio tracks", mAudioStreams.size());
+				for (size_t i = 0; i < mAudioStreams.size(); i++)
+					logAudioTrack("audio track", mAudioStreams[i]);
+			}
 		}
 		mMessageMain.send(Message(Message::audioList));
 	}
@@ -963,12 +1196,15 @@ void PlayerBackend::recvAudioTracksList(int status, std::vector<audioStream>& st
 
 void PlayerBackend::recvAudioTrackCurrent(int status, audioStream& stream)
 { 
-	if(mDebug)
-		eDebug("PlayerBackend::recvAudioTrackCurrent - status = %d", status);
 	if(!status)
 	{
 		bool changed = false;
 		eSingleLocker l_(mStreamsLock);
+		/* the answer to the poll every 2 s: logged when the track or what
+		 * the player says about it changed */
+		if (mDebug && (!pCurrentAudio || pCurrentAudio->id != stream.id
+			|| pCurrentAudio->channels != stream.channels || pCurrentAudio->codec_name != stream.codec_name))
+			logAudioTrack("current audio", stream);
 		pCurrentAudio = stream;
 
 		/* the answer to the periodic "ac" carries the live channel count and
@@ -1035,6 +1271,12 @@ void PlayerBackend::recvSubtitleTracksList(int status, std::vector<subtitleStrea
 		changed = playbackStarted && streams.size() != mSubtitleStreams.size();
 		mSubtitleStreams = streams;
 		mSubtitleListKnown = true;
+		if (mDebug)
+		{
+			eDebug("PlayerBackend: %zu subtitle tracks", mSubtitleStreams.size());
+			for (size_t i = 0; i < mSubtitleStreams.size(); i++)
+				logSubtitleTrack(mSubtitleStreams[i]);
+		}
 	}
 	/* a waiting GUI caller reads the new list itself; only the subtitle wait
 	 * counts, an audio list wait no longer hid this answer */
@@ -1057,6 +1299,13 @@ void PlayerBackend::recvSubtitleFlush()
 				unlink(images[i].file.c_str());
 			mSubtitles.pop();
 		}
+		/* the flush goes into the queue: a subtitleAvailable of an older cue,
+		 * still waiting in the main thread, pulled the cues after the flush
+		 * before the flush message came and they were dropped with the old
+		 * ones (box test: the first PGS page after a track switch missing) */
+		subtitleMessage flush;
+		flush.flush = true;
+		mSubtitles.push(flush);
 	}
 	mMessageMain.send(Message(Message::subtitleFlush));
 }
@@ -1098,14 +1347,14 @@ void PlayerBackend::recvSubtitleTrackSelected(int status, int trackId)
 
 void PlayerBackend::recvVideoTrackCurrent(int status, videoStream& stream)
 {
-	if(mDebug)
-		eDebug("PlayerBackend::recvVideoTrackCurrent - status = %d", status);
 	if (!status)
 	{
 		eSingleLocker l_(mStreamsLock);
 		videoStream prev;
 		if (pCurrentVideo)
 			prev = *pCurrentVideo;
+		if (mDebug && (!pCurrentVideo || !sameVideo(prev, stream)))
+			logVideo(stream);
 		pCurrentVideo = stream;
 		if (stream.progressive >= 0 && prev.progressive != stream.progressive)
 			mMessageMain.send(Message(Message::videoProgressiveChanged));

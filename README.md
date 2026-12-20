@@ -150,6 +150,32 @@ the one of an image) keeps working, it just offers less.
 | keyframe winding | `trick` (DreamNextGen) | fast forward / rewind by the player |
 | live bit rate | `br`, or an answer to one of the first three stdin `BR` (BlackHole): `{"BR":{"v":..,"a":..}}` byte counters | `sVideoBitrate` / `sAudioBitrate` in kbit/s once a second, only with an enigma2 that has them (OpenViX, BlackHole; configure: `HAVE_SERVICE_BITRATE`) |
 
+## 🎞️ gstplayer2 support
+
+The same for [gstplayer2](https://github.com/Masta2002/gstplayer2) (10026 and
+newer, winding 10036): the plugin starts it once without arguments when it loads and reads
+`GSTPLAYER_EXTENDED`; `--key` and `--playbin3` go only to a player that reports
+them, it stops on an option it does not know. The track and control messages use
+the keys of exteplayer3, so both players are read the same way. An older
+gstplayer (the one of an image) keeps working as before.
+
+| Feature | Player (key in `GSTPLAYER_EXTENDED`) | ServiceApp |
+|---|---|---|
+| codec, channels, layout, title of audio tracks | 10026: `a_l`/`a_c` `d` ("Dolby Digital + Atmos", "DTS-HD MA + DTS:X"), `c`, `cl`, `t`, `sr`, `br` | audio selection, `sTagAudioCodec` |
+| forced and titled subtitle tracks, closed captions | `s_l` `f`, `t`; CC1 as track `65536` | subtitle selection, "Auto turn on subtitles: Forced only"; picture subtitle tracks (`S_GRAPHIC/*`) only with `gsub` (below) |
+| picture subtitles (PGS, DVB, VobSub) | `gsub` (10037): `-G dir -W 1280x720`, `s_a` with `r`, `s_f` | PNG pictures shown as subtitle pages as with exteplayer3, files removed once shown; without `gsub` the picture tracks are not listed (an older gstplayer drops their pages) |
+| subtitles off | 10026: stdin `s-1` | the player stops sending them |
+| HDR type, profile, bit depth, aspect ratio | `v_c` `hdr`, `pr`, `bd`, `an`/`ad` | `sGamma`, evVideoGammaChanged, `sTagVideoCodec` |
+| fast forward / rewind | 10036: stdin `f<n>` / `b<n>` (keyframe seeks), `PLAYBACK_TRICK_END` at the start / end | winding by the player (as exteplayer3 `trick`), evSOF / evEOF at the start / end; an older gstplayer gets nothing, enigma2 winds with seeks (it took `b<n>` for a seek to the start) |
+| seeks in ms | `seekms`: `gf<s.ms>` | every seek; older players get `gc<seconds>` |
+| chapters | `c_l`, sent by itself | marks of the cut list |
+| web radio title / artist | `m_t` | `sTagTitle`, `sTagArtist`, evUpdatedInfo |
+| CENC keys per KID | `drmkey`: `--key` | url option `#sapp_key=` |
+| playbin3 | `playbin3`: `--playbin3` | setting "Use playbin3", url option `#sapp_playbin3=1` |
+| network buffer | `PLAYBACK_BUFFERING` | `sBuffer`, evBuffering, `streamed().getBufferCharge()`; at 100 % evGstreamerPlayStarted as servicemp3 (ends the buffer indicator of the InfoBar) |
+| bit rate | `BITRATE` (kbit/s) | `sVideoBitrate` / `sAudioBitrate` (`HAVE_SERVICE_BITRATE`) |
+| errors | `GST_ERROR` `fatal`, `http`, `domain`; exit codes 1 / 10 / 11 | a non-fatal error (playback goes on) is only logged; HTTP 4xx, file not found and no access as permanent errors (no reconnect); `GST_MISSING_PLUGIN` names the media type |
+
 ## ⚙️ Settings
 
 Menu → Setup → Recordings → **ServiceApp**, separately for servicemp3
@@ -158,9 +184,10 @@ Menu → Setup → Recordings → **ServiceApp**, separately for servicemp3
 - player for servicemp3, replace servicemp3 (needs a GUI restart)
 - **ServiceApp**: auto turn on subtitles (No / Yes / Forced only), HLS explorer, auto select stream, connection speed
 - **exteplayer3**: AAC, EAC3, AC3, DTS, MP3, WMA software decoding, stereo downmix, LPCM injection, RTMP implementation; and, as far as the installed player reports them, the transcoding and HLS settings above
-- **gstplayer**: sink, subtitles, buffer size and duration
+- **gstplayer**: sink, subtitles, buffer size and duration; "Use playbin3" when the installed gstplayer2 reports it
 - AC3+ passthrough fix (Vu+ Ultimo 4K / Duo 4K SE, only for E-AC-3 tracks)
 - the versions of the installed players
+- Debug and Player log, see [Debug and log](#-debug-and-log)
 
 From the movie list a file can also be played once with ServiceExtEplayer3 or
 ServiceGstPlayer.
@@ -180,7 +207,8 @@ joined by `&`. Names are HTTP headers, except the player options that start with
 | `sapp_audio_id=<n>` | audio track at start (also stops the audio cache of the channel) |
 | `sapp_subtitle_id=<n>` | subtitle track at start |
 | `sapp_live_ts=1` | live TS mode of exteplayer3 |
-| `sapp_key=<kid>:<key>[,<kid>:<key>]` | CENC keys per KID (exteplayer3 187, `drmkey`) |
+| `sapp_key=<kid>:<key>[,<kid>:<key>]` | CENC keys per KID (exteplayer3 187 and gstplayer2, `drmkey`) |
+| `sapp_playbin3=1` | gstplayer2 plays with playbin3 (`playbin3`) |
 | `sapp_ffmpeg_option=<name>=<value>` | an FFmpeg option (`-f`) |
 | `sapp_args=-<opt>=<value>-<opt>...` | more exteplayer3 options; another player only as an installed `/usr/bin/exteplayer3*` |
 | `sapp_<setting>=<value>` | any exteplayer3 setting by its name (`aac_swdec`, `dts_swdec`, `hls_quality`, ...) |
@@ -195,7 +223,9 @@ A network stream without a length whose player stops by itself (server or proxy
 closed the connection) is started again with a new player: after 0.5 s, then
 every 3 s, at most 5 times in a row; after a lost connection the count starts
 again after 30 s of playback. Audio track, dual mono and subtitle track are
-kept, `resolve://` urls are resolved again. Then evEOF, as before.
+kept, `resolve://` urls are resolved again. Then evEOF, as before. A first
+open that timed out (error -110, e.g. a cold IPTV channel that sends nothing to
+its first client for 15-20 s) is tried twice more, also before any playback.
 
 After a lost connection (an end with an error), FFmpeg bridges short drops of
 such an http stream itself from the next start on (`reconnect_streamed`,
@@ -210,6 +240,13 @@ options (exit code 1), file or page not found, access denied, no key for the
 video, HTTP 400, 401, 403, 404 and other 4xx. The error of the player
 (`FF_ERROR`) is the text of `sUser+12` with evUser+12, also when the stream
 could not be opened at all.
+
+exteplayer3 189 reports a stall, a position that stands while it plays
+(`{"stall":...}`): the buffer fill (`sBuffer`) is 0 meanwhile and 100 again at
+its end, each with evBuffering, as gstplayer2 reports its buffer. A reconnect
+FFmpeg does by itself (`{"reconnect":...}`) is only logged: the player runs on.
+So is `PLAYBACK_TRICK_FAILED` (its own fast forward / rewind cannot work on
+the server): the picture stands until play, the next key press winds with jumps.
 
 ## 🗂️ Resume, cut list and chapters
 
@@ -227,7 +264,7 @@ recorder of the image.
 
 ## 🌍 Translations
 
-Languages (all complete): ar, bg, bs, cs, da, de, el, en, es, fa, fi, fr, hr, hu, it, lv, nb, nl, pl, pt, pt_BR, ro, ru, sk, sr, sv, tr, uk, zh_CN
+Languages: ar, bg, bs, cs, da, de, el, en, es, fa, fi, fr, hr, hu, it, lv, nb, nl, pl, pt, pt_BR, ro, ru, sk, sr, sv, tr, uk, zh_CN
 (`LANGS` in `src/locale/Makefile.am`). After a change of the texts, run in
 `src/locale`:
 
@@ -275,12 +312,42 @@ Contributions: see [CONTRIBUTING](CONTRIBUTING.md) and the [Code of Conduct](COD
 
 ## 🧪 Debug and log
 
-The setting "Debug" (`config.plugins.serviceapp.debug`) logs the
-messages of the player and of ServiceApp to the enigma2 debug log.
+The setting "Debug" (`config.plugins.serviceapp.debug`) logs what happens
+between enigma2, ServiceApp and the player to the enigma2 debug log: every line
+of the player and every command sent to it (without the position and bit rate
+polls), the audio and subtitle tracks with their details, the video (size,
+frame rate, HDR type, profile, bit depth), length, chapters, radio title,
+errors and the live bit rate every 10 s.
+
+The setting "Player log" (`config.plugins.serviceapp.playerlog`: No, Warnings,
+Verbose) is the players' own log, in a file next to the enigma2 debug logs
+(`config.crash.debugPath`, `/home/root/logs/` by default), appended to on
+every playback:
+
+| Player | File | Warnings | Verbose |
+|---|---|---|---|
+| gstplayer2 10029 and newer | `serviceapp-gstplayer2.log`, written by gstplayer2 (`--log`) | `-L 2` | `-L 4` (GStreamer info) |
+| exteplayer3 | `serviceapp-exteplayer3.log`, its output written by ServiceApp | FFmpeg warnings (`-L AV_DEBUG_LEVEL:24`) | FFmpeg info and the debug output of the main parts (`-L <PART>_DEBUG_LEVEL:10`) |
+
+The `-L` levels go only to an exteplayer3 178 and newer; an older one still
+has its output (its errors) in the file. Verbose is meant for finding errors:
+it writes a lot, set it back to No afterwards.
 
 ## 📝 Changelog
 
 The full list of commits of a version is in its [GitHub release](https://github.com/oe-mirrors/serviceapp/releases).
+
+### 0.7
+
+- **gstplayer2 (10026 to 10037):** detected at plugin load (`GSTPLAYER_EXTENDED`); audio track details (Atmos, DTS-HD / DTS:X, channels), forced and titled subtitle tracks, subtitles off, HDR type and video details, fast forward / rewind by the player (10036), seeks in ms, chapters, web radio title, CENC keys (`#sapp_key=`), picture subtitles (PGS, DVB, VobSub, 10037), playbin3 setting, buffer fill (`sBuffer`, evBuffering), non-fatal GStreamer errors no longer reported as errors, HTTP 4xx as permanent errors (the first error of a play counts: follow-up errors of gstplayer2 before 10041 no longer hide a 403/404), a missing GStreamer plugin still shown but no longer the error the stream ends with (it may be missing only for an unused track); picture subtitle tracks of an older gstplayer (no `gsub`) no longer listed
+- the end of winding (seekTo(-1) of InfoBarSeek) lands 1 s before the end for every player, not at 0
+- the track, subtitle cue and picture directory code of exteplayer3 and gstplayer2 shared
+- debug log with the player output and the track and video details; setting "Player log" for the players' own log files
+- a first open of a stream that timed out (exteplayer3 -110) is tried twice more, as gstplayer2 already was
+- with "Auto select stream" the player waits at most 4 s (was 10 s) for the master playlist, then starts with the master url
+- the audio channels in the track description follow the live channel count of the player, not the layout of the open (an ad break 5.1 -> 2.0, 7.1 DD+ listed as 5.1)
+- the seek keys follow a length that comes after the start (gstplayer2 starts before its preroll: a HLS VOD film could not be wound)
+- exteplayer3 189: a stall sets the buffer fill to 0 until it ends (`sBuffer`, evBuffering), its own reconnects are logged; no crash in the EPG lookup of a stream reference without an EPG cache
 
 ### 0.6
 
@@ -291,7 +358,7 @@ The full list of commits of a version is in its [GitHub release](https://github.
 - **live streams** that end by themselves are reconnected (no endless loop for films without a length), player errors shown as messages, CENC keys per KID from the url (`#sapp_key=`)
 - recording of 5001/5002 streams, resume and cut list for local files, picture size from the decoder, many crash fixes from the other ServiceApp forks
 - security: `sapp_args` can no longer start any program, a stack overflow in the HLS master fetch fixed
-- **translations:** 29 languages, all complete: new ar, bg, bs, cs, da, el, es, fa, hr, nb, pt_BR, ro, sk, sr, sv, zh_CN; nl installed; every visible text translatable, also those of the C++ part
+- **translations:** 29 languages: new ar, bg, bs, cs, da, el, es, fa, hr, nb, pt_BR, ro, sk, sr, sv, zh_CN; nl installed; every visible text translatable, also those of the C++ part; de complete and reviewed, the others lack the texts of the playbin3 and "Player log" settings (English until translated); `updateallpo.sh` 1.5: a failed pot build no longer empties the translations, one xgettext run per file list
 - CI: compile check, autotools build, static analysis, ruff, translations, hygiene, SonarCloud, release on a version change
 
 ## 🙏 Credits

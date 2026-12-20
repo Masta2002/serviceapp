@@ -45,6 +45,7 @@ const std::string  EXT3_HLS_DEFAULT_AUDIO          = "hls_default_audio";
 const std::string  EXT3_COVER                      = "cover";
 const std::string  EXT3_KEY                        = "key"; // #sapp_key=kid:key[,kid:key...]
 const std::string  EXT3_GRAPHIC_SUBS               = "graphic_subs"; // -G base directory, set by the plugin only
+const std::string  EXT3_LOG                        = "log"; // file of the "Player log", set by the plugin only
 const std::string  EXT3_ARGS_LIST                  = "args"; // cmdline like list of exteplayer3 arguments in a form "-arg1=value1-arg2=value2"
 
 SettingMap &ExtEplayer3Options::GetSettingMap()
@@ -96,6 +97,9 @@ ExtEplayer3Options::ExtEplayer3Options()
 	/* graphic subtitles (PGS, DVB, XSUB) as PNG files, -G (exteplayer3 63 and newer).
 	 * Own type: update() does not take it, a url cannot point it elsewhere */
 	settingMap[EXT3_GRAPHIC_SUBS]               = SettingEntry ("-G", "subdir");
+	/* "Player log": written by ServiceApp (exteplayer3 has no log file), the
+	 * levels go as -L NAME:level. Own type: a url cannot set it */
+	settingMap[EXT3_LOG]                        = SettingEntry ("-L", "logfile");
 	settingMap[EXT3_ARGS_LIST]                  = SettingEntry ("al", "argslist");
 }
 
@@ -157,15 +161,7 @@ int ExtEplayer3Options::update(const std::string &key, const std::string &val)
 		}
 		else if (entry.getType() == "keylist")
 		{
-			/* kid:key pairs separated by "," or ";": hex digits, dashes (UUID
-			 * form) and base64 characters, nothing else goes to the player */
-			bool ok = !val.empty();
-			for (size_t i = 0; ok && i < val.size(); i++)
-			{
-				char c = val[i];
-				ok = isalnum((unsigned char)c) || c == ':' || c == ',' || c == ';' || c == '-' || c == '_' || c == '+' || c == '/' || c == '=';
-			}
-			if (ok)
+			if (isValidKeyList(val))
 				entry.setValue(val);
 			else
 			{
@@ -202,29 +198,7 @@ ExtEplayer3::~ExtEplayer3()
 	removeGraphicSubDir();
 }
 
-/* graphic subtitles: the pictures of this player go to a directory of its own
- * below the base directory, the next player (zap, live reconnect) may start
- * before this one has ended. It is emptied at the start and removed when the
- * player has stopped; eServiceApp deletes each file once its cue is over. */
-static void clearGraphicSubDir(const std::string &dir, bool remove)
-{
-	DIR *d = opendir(dir.c_str());
-	if (d)
-	{
-		struct dirent *e;
-		while ((e = readdir(d)) != NULL)
-		{
-			std::string n(e->d_name);
-			if (n == "." || n == "..")
-				continue;
-			unlink((dir + "/" + n).c_str()); /* NNN_PTS_I.png and its .tmp while written */
-		}
-		closedir(d);
-	}
-	if (remove)
-		rmdir(dir.c_str());
-}
-
+/* graphic subtitles: see clearGraphicSubDir() / prepareGraphicSubDir() */
 void ExtEplayer3::removeGraphicSubDir()
 {
 	if (!mGraphicSubDir.empty())
@@ -254,11 +228,34 @@ static bool isInstalledPlayer(const std::string &path)
 	return false;
 }
 
+/* -L NAME:level of the "Player log". Warnings: FFmpeg's own messages from
+ * warning on (exteplayer3 prints its errors anyway); verbose: FFmpeg's info
+ * and the debug output of the main parts (level 10, not the per packet
+ * output of 20 and more). Not AUDIO_MGR, VIDEO_MGR and OUTPUT: at level 10
+ * they log every command, also the position polls (box test: 16000 of
+ * 18000 lines in 25 s) */
+static void appendLogLevelArgs(std::vector<std::string> &args, int level)
+{
+	if (level <= 0)
+		return;
+	args.push_back("-L");
+	args.push_back(level >= 2 ? "AV_DEBUG_LEVEL:32" : "AV_DEBUG_LEVEL:24");
+	if (level < 2)
+		return;
+	static const char *parts[] = {"FFMPEG", "CONTAINER", "PLAYBACK", "LINUXDVB", "SUBTITLE_MGR", "SUBTITLE"};
+	for (size_t i = 0; i < sizeof(parts) / sizeof(parts[0]); i++)
+	{
+		args.push_back("-L");
+		args.push_back(std::string(parts[i]) + "_DEBUG_LEVEL:10");
+	}
+}
+
 std::vector<std::string> ExtEplayer3::buildCommand()
 {
 	// TODO add all options
 	std::vector<std::string> args;
 	args.push_back("exteplayer3");
+	setLogFile(std::string());
 	size_t pos = mPath.find("&suburi=");
 	size_t pos1 = mPath.find("&cenc_decryption_key=");
 	if (pos1 != std::string::npos)
@@ -330,22 +327,7 @@ std::vector<std::string> ExtEplayer3::buildCommand()
 			args.push_back(i->second.getValue());
 		}
 		if (i->second.getType() == "keylist")
-		{
-			std::string list = i->second.getValue();
-			size_t start = 0;
-			while (start <= list.size())
-			{
-				size_t end = list.find_first_of(",;", start);
-				if (end == std::string::npos)
-					end = list.size();
-				if (end > start)
-				{
-					args.push_back(i->second.getAppArg());
-					args.push_back(list.substr(start, end - start));
-				}
-				start = end + 1;
-			}
-		}
+			appendKeyListArgs(args, i->second.getAppArg(), i->second.getValue());
 		if (i->second.getType() == "int" || i->second.getType() == "string")
 		{
             args.push_back(i->second.getAppArg()); //add arg name to list of args
@@ -402,27 +384,22 @@ std::vector<std::string> ExtEplayer3::buildCommand()
 			{
 				/* only below /tmp (RAM): the directory is emptied */
 				std::string base = i->second.getValue();
-				if (base.compare(0, 5, "/tmp/") != 0 || base.find("..") != std::string::npos)
+				if (!prepareGraphicSubDir(base, mGraphicSubDir))
 				{
 					eWarning("ExtEplayer3::buildCommand - graphic subtitle directory '%s' refused", base.c_str());
 					continue;
 				}
-				if (mGraphicSubDir.empty())
-				{
-					static unsigned int instance = 0;
-					std::ostringstream dir;
-					dir << base << "/" << ++instance;
-					mGraphicSubDir = dir.str();
-				}
-				mkdir(base.c_str(), 0755);
-				mkdir(mGraphicSubDir.c_str(), 0755);
-				clearGraphicSubDir(mGraphicSubDir, false);
 				args.push_back(i->second.getAppArg());
 				args.push_back(mGraphicSubDir);
 				args.push_back("-W");
 				args.push_back(std::to_string(EXT3_GRAPHIC_SUB_WIDTH));
 				args.push_back("-H");
 				args.push_back(std::to_string(EXT3_GRAPHIC_SUB_HEIGHT));
+			}
+			if (i->second.getType() == "logfile")
+			{
+				setLogFile(i->second.getValue());
+				appendLogLevelArgs(args, mPlayerOptions.logLevel);
 			}
 	}
 	return args;
@@ -554,23 +531,6 @@ void ExtEplayer3::handleProcessStopped(int retval)
 	recvStopped(retval);
 }
 
-/* fields that only newer exteplayer3 versions send */
-static void readAudioExtras(cJSON *item, audioStream &a)
-{
-	a.channels = cJsonGetInt(item, "c", a.channels);
-	a.codec_name = cJsonGetStr(item, "d");
-	a.channel_layout = cJsonGetStr(item, "cl");
-	a.title = cJsonGetStr(item, "t");
-	a.sample_rate = cJsonGetInt(item, "sr");
-	a.bitrate = cJsonGetInt(item, "br");
-}
-
-static void readSubtitleExtras(cJSON *item, subtitleStream &s)
-{
-	s.forced = cJsonGetInt(item, "f", s.forced);
-	s.title = cJsonGetStr(item, "t");
-}
-
 /* "f" of "v_e" is the frame rate as the video driver reports it: frames per
  * 1000 s like "f" of "v_c" (DVB API). A driver that reports plain frames per
  * second is brought to the same unit. */
@@ -611,20 +571,8 @@ void ExtEplayer3::handleJsonOutput(cJSON *json)
 		{
 			v.progressive = progressive->valueint;
 		}
-		/* exteplayer3: 0 SDR, 1 HDR10, 2 HLG, 3 other HDR */
-		int hdr = cJsonGetInt(value, "hdr", -1);
-		if (hdr >= 0 && hdr <= 3)
-		{
-			static const int gamma[] = {0, 2, 3, 1};
-			v.gamma = gamma[hdr];
-		}
-		/* exteplayer3 187: profile@level, bit depth, bit rate, Dolby Vision profile */
-		v.profile = cJsonGetStr(value, "pr");
-		v.bit_depth = cJsonGetInt(value, "bd");
-		v.bitrate = cJsonGetInt(value, "br");
-		v.dolby_vision = cJsonGetInt(value, "dv");
-		v.sar_num = cJsonGetInt(value, "an");
-		v.sar_den = cJsonGetInt(value, "ad");
+		/* exteplayer3 187: HDR, profile@level, bit depth, bit rate, Dolby Vision, aspect */
+		cJsonReadVideoExtras(value, v);
 		if (v.id >= 0 && (v.width <= 0 || v.height <= 0))
 		{
 			/* live TS, HLS: FFmpeg has not seen the picture, "w" and "h"
@@ -694,7 +642,7 @@ void ExtEplayer3::handleJsonOutput(cJSON *json)
 		a.id = cJsonGetInt(value, "id");
 		a.description = cJsonGetStr(value, "e");
 		a.language_code = cJsonGetStr(value, "n");
-		readAudioExtras(value, a);
+		cJsonReadAudioExtras(value, a);
 		recvAudioTrackCurrent(0, a);
 	}
 	else if (!strcmp(key, "a_added"))
@@ -712,7 +660,7 @@ void ExtEplayer3::handleJsonOutput(cJSON *json)
 			a.id = cJsonGetInt(subitem, "id");
 			a.description = cJsonGetStr(subitem, "e");
 			a.language_code = cJsonGetStr(subitem, "n");
-			readAudioExtras(subitem, a);
+			cJsonReadAudioExtras(subitem, a);
 			streams.push_back(a);
 		}
 		recvAudioTracksList(0, streams);
@@ -733,7 +681,7 @@ void ExtEplayer3::handleJsonOutput(cJSON *json)
 		s.id = cJsonGetInt(value, "id");
 		s.description = cJsonGetStr(value, "e");
 		s.language_code = cJsonGetStr(value, "n");
-		readSubtitleExtras(value, s);
+		cJsonReadSubtitleExtras(value, s);
 		recvSubtitleTrackCurrent(0, s);
 	}
 	else if (!strcmp(key, "s_l"))
@@ -746,7 +694,7 @@ void ExtEplayer3::handleJsonOutput(cJSON *json)
 			s.id = cJsonGetInt(subitem, "id");
 			s.description = cJsonGetStr(subitem, "e");
 			s.language_code = cJsonGetStr(subitem, "n");
-			readSubtitleExtras(subitem, s);
+			cJsonReadSubtitleExtras(subitem, s);
 			streams.push_back(s);
 		}
 		recvSubtitleTracksList(0, streams);
@@ -754,39 +702,7 @@ void ExtEplayer3::handleJsonOutput(cJSON *json)
 	else if (!strcmp(key, "s_a"))
 	{
 		subtitleMessage s;
-		s.start_ms = cJsonGetInt(value, "s");
-		s.end_ms = cJsonGetInt(value, "e");
-		s.text = cJsonGetStr(value, "t");
-		cJSON *rects = value ? cJSON_GetObjectItem(value, "r") : NULL;
-		if (rects && rects->type == cJSON_Array)
-		{
-			/* graphic subtitle (-G): {"s_a":{"id":3,"s":1000,"e":null,"r":[{"x":..,"y":..,
-			 * "w":..,"h":..,"f":"3_1000_0.png"}]}}, the files are in the -G directory.
-			 * "e" null: the end is not known, the next page ends it (eServiceApp cuts
-			 * it there), 30 s at most as in the DreamOS port. No rectangles: a clear. */
-			s.graphic = true;
-			cJSON *end = cJSON_GetObjectItem(value, "e");
-			if (!end || end->type != cJSON_Number)
-				s.end_ms = s.start_ms + 30000;
-			for (int i = 0; i < cJSON_GetArraySize(rects); i++)
-			{
-				cJSON *r = cJSON_GetArrayItem(rects, i);
-				std::string f = cJsonGetStr(r, "f");
-				/* a file name in the directory, nothing else */
-				if (f.empty() || f.find('/') != std::string::npos || f[0] == '.' || mGraphicSubDir.empty())
-					continue;
-				subtitleImage img;
-				img.x = cJsonGetInt(r, "x");
-				img.y = cJsonGetInt(r, "y");
-				img.w = cJsonGetInt(r, "w");
-				img.h = cJsonGetInt(r, "h");
-				img.file = mGraphicSubDir + "/" + f;
-				s.images.push_back(img);
-			}
-			if (s.end_ms < s.start_ms)
-				s.end_ms = s.start_ms;
-		}
-		s.duration_ms = s.end_ms - s.start_ms;
+		cJsonReadSubtitleCue(value, mGraphicSubDir, s);
 		recvSubtitleMessage(s);
 	}
 	else if (!strcmp(key, "PLAYBACK_LENGTH"))
@@ -856,6 +772,16 @@ void ExtEplayer3::handleJsonOutput(cJSON *json)
 	{
 		recvWindEnd(cJsonGetInt(value, "dir"));
 	}
+	else if (!strcmp(key, "PLAYBACK_TRICK_FAILED"))
+	{
+		/* exteplayer3 189: the server sends data from before the range asked
+		 * for (Xtream catch-up), no step of its own trick play can work. The
+		 * picture stands until play ("c"); EPLAYER3_EXTENDED follows with
+		 * "trick":0, so the next key press winds with jumps. Only logged:
+		 * evEOF / evSOF would make InfoBarSeek seek to the end / the start. */
+		eWarning("ExtEPlayer3::handleJsonOutput - %s trick play failed on this server, the picture stands until play",
+			cJsonGetInt(value, "dir") < 0 ? "backward" : "forward");
+	}
 	else if (!strcmp(key, "EPLAYER3_EXTENDED"))
 	{
 		mCanWind = cJsonGetInt(value, "trick") != 0;
@@ -873,17 +799,8 @@ void ExtEplayer3::handleJsonOutput(cJSON *json)
 	}
 	else if (!strcmp(key, "c_l"))
 	{
-		/* chapters: {"c_l":[{"id":0,"s":0,"e":4321,"t":"Intro"}, ...]} (ms) */
 		std::vector<chapterEntry> chapters;
-		for (int i = 0; value && i < cJSON_GetArraySize(value); i++)
-		{
-			cJSON *item = cJSON_GetArrayItem(value, i);
-			chapterEntry c;
-			c.start_ms = cJsonGetInt(item, "s");
-			c.end_ms = cJsonGetInt(item, "e");
-			c.title = cJsonGetStr(item, "t");
-			chapters.push_back(c);
-		}
+		cJsonReadChapters(value, chapters);
 		recvChapters(chapters);
 	}
 	else if (!strcmp(key, "cover"))
@@ -906,6 +823,34 @@ void ExtEplayer3::handleJsonOutput(cJSON *json)
 	{
 		/* dual mono: {"a_m":{"m":2,"sts":0}} */
 		recvAudioChannel(cJsonGetInt(value, "sts"), cJsonGetInt(value, "m", 1));
+	}
+	else if (!strcmp(key, "stall"))
+	{
+		/* exteplayer3 189: the position stands while it plays (EP3_STALL_MS,
+		 * 2 s by default), {"stall":{"s":1,"ahead":<ms>}}, and runs again,
+		 * {"stall":{"s":0,"ms":<ms>,"bytes":<n>}}: the buffer is empty (0 %)
+		 * meanwhile, full again (100 %) at the end, as gstplayer2 reports it */
+		if (cJsonGetInt(value, "s", -1) == 1)
+		{
+			eWarning("ExtEPlayer3::handleJsonOutput - stall: the position stands, %.0f ms read ahead",
+				cJsonGetDouble(value, "ahead", -1));
+			recvBuffering(0);
+		}
+		else if (cJsonGetInt(value, "s", -1) == 0)
+		{
+			eWarning("ExtEPlayer3::handleJsonOutput - stall ended after %.0f ms, %.0f bytes read meanwhile",
+				cJsonGetDouble(value, "ms", -1), cJsonGetDouble(value, "bytes", -1));
+			recvBuffering(100);
+		}
+	}
+	else if (!strcmp(key, "reconnect"))
+	{
+		/* exteplayer3 189: FFmpeg opens the http connection again by itself,
+		 * {"reconnect":{"at":<byte offset>,"delay":<s>}}; the player keeps
+		 * running, so it is no end of the stream for the reconnects of the
+		 * service: only logged */
+		eWarning("ExtEPlayer3::handleJsonOutput - the player reconnects at byte %.0f in %d s",
+			cJsonGetDouble(value, "at", -1), cJsonGetInt(value, "delay", -1));
 	}
 	else if (!strcmp(key, "FF_ERROR"))
 	{

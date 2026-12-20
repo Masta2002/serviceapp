@@ -1,5 +1,5 @@
 from json import loads
-from os.path import isfile
+from os.path import isfile, join
 
 from Components.Console import Console
 from Components.config import config, ConfigSubsection, ConfigSelection, ConfigBoolean, ConfigSubDict, ConfigInteger, ConfigYesNo
@@ -51,6 +51,8 @@ EXTEPLAYER3_VERSION = None
 config.plugins.serviceapp = ConfigSubsection()
 config_serviceapp = config.plugins.serviceapp
 config_serviceapp.debug = ConfigYesNo(default=False)
+# the players' own log, a file next to the enigma2 debug logs (see player_log_file)
+config_serviceapp.playerlog = ConfigSelection(default="off", choices=[("off", _("No")), ("warnings", _("Warnings")), ("verbose", _("Verbose"))])
 
 config_serviceapp.servicemp3 = ConfigSubsection()
 config_serviceapp.servicemp3.replace = ConfigBoolean(default=False, descriptions={False: _("original"), True: _("serviceapp")})
@@ -79,6 +81,8 @@ for key in list(config_serviceapp.gstplayer.keys()):
 	config_serviceapp.gstplayer[key].buffer_size = ConfigInteger(8192, (1024, 1024 * 64))
 	config_serviceapp.gstplayer[key].buffer_duration = ConfigInteger(0, (0, 100))
 	config_serviceapp.gstplayer[key].subtitle_enabled = ConfigYesNo(default=True)
+	# gstplayer2 with "playbin3" in GSTPLAYER_EXTENDED: --playbin3 (playbin stays the default)
+	config_serviceapp.gstplayer[key].playbin3 = ConfigYesNo(default=False)
 
 config_serviceapp.exteplayer3 = ConfigSubDict()
 config_serviceapp.exteplayer3["servicemp3"] = ConfigSubsection()
@@ -105,11 +109,17 @@ for key in list(config_serviceapp.exteplayer3.keys()):
 # what the installed exteplayer3 reports in EPLAYER3_EXTENDED: version and feature keys
 EXTEPLAYER3_CAPS = {}
 
+# what the installed gstplayer2 reports in GSTPLAYER_EXTENDED: version and feature
+# keys ("start", "c_l", "seekms", "playbin3", "drmkey", "gsub"); it does not start with
+# an option it does not know
+GSTPLAYER_CAPS = {}
+
 # where servicemp3 puts the cover of a file (evUpdateIDv3Cover), exteplayer3 --cover
 COVER_FILE = "/tmp/.id3coverart"
 
-# graphic subtitles (PGS, DVB, XSUB): exteplayer3 -G writes the pictures as PNG
-# files, each player in a directory of its own below this one (RAM)
+# graphic subtitles (PGS, DVB, XSUB / VobSub): exteplayer3 and gstplayer2 ("gsub")
+# -G write the pictures as PNG files, each player in a directory of its own below
+# this one (RAM)
 GRAPHIC_SUB_DIR = "/tmp/serviceapp_subs"
 
 # EPLAYER3_EXTENDED "xcode" bits
@@ -155,7 +165,32 @@ def autoturnon_subtitles_mode(value):
 	return serviceapp_client.AUTOTURNON_SUBTITLES_ALL
 
 
+# "Player log": 1 warnings, 2 verbose
+PLAYER_LOG_LEVELS = {"warnings": 1, "verbose": 2}
+# gstplayer2 -L: GStreamer's debug level (2 warnings, 4 info)
+GSTPLAYER_LOG_LEVELS = {1: 2, 2: 4}
+# gstplayer2 --log and -L: 10029 and newer; exteplayer3 -L: 178 and newer
+GSTPLAYER_LOG_VERSION = 10029
+EXTEPLAYER3_LOG_VERSION = 178
+
+
+def player_log_level():
+	return PLAYER_LOG_LEVELS.get(config_serviceapp.playerlog.value, 0)
+
+
+def player_log_file(player):
+	# next to the enigma2 debug logs (Setup > System > Logs), appended to
+	if not player_log_level():
+		return None
+	try:
+		path = config.crash.debugPath.value
+	except AttributeError:
+		path = "/home/root/logs/"
+	return join(path or "/home/root/logs/", "serviceapp-%s.log" % player)
+
+
 def init_serviceapp_settings():
+	log_level = player_log_level()
 	for key in list(config_serviceapp.options.keys()):
 		setting_id = key_to_setting_id(key)
 		serviceapp_cfg = config_serviceapp.options[key]
@@ -177,12 +212,21 @@ def init_serviceapp_settings():
 		else:
 			continue
 
+		# --key and --playbin3 only to a gstplayer2 that reports them
+		can_playbin3 = bool(GSTPLAYER_CAPS.get("playbin3"))
 		serviceapp_client.setGstreamerPlayerSettings(setting_id,
 				video_sink,
 				audio_sink,
 				player_cfg.subtitle_enabled.value,
 				player_cfg.buffer_size.value,
-				player_cfg.buffer_duration.value)
+				player_cfg.buffer_duration.value,
+				GSTPLAYER_CAPS.get("version", 0),
+				bool(GSTPLAYER_CAPS.get("drmkey")),
+				can_playbin3,
+				can_playbin3 and player_cfg.playbin3.value,
+				GRAPHIC_SUB_DIR if GSTPLAYER_CAPS.get("gsub") else None,
+				player_log_file("gstplayer2") if GSTPLAYER_VERSION and GSTPLAYER_VERSION >= GSTPLAYER_LOG_VERSION else None,
+				GSTPLAYER_LOG_LEVELS.get(log_level, 0))
 
 	# a player does not start with an option it does not know: send only what it reports
 	xcode = exteplayer3_xcode()
@@ -219,7 +263,10 @@ def init_serviceapp_settings():
 			int(player_cfg.hls_quality.value) if hls_options else 0,
 			1 if hls_options and player_cfg.hls_default_audio.value else 0,
 			COVER_FILE if EXTEPLAYER3_CAPS.get("cover") else None,
-			graphic_sub_dir)
+			graphic_sub_dir,
+			# ServiceApp writes the file; the debug levels (-L) only to a player that knows -L
+			player_log_file("exteplayer3"),
+			log_level if EXTEPLAYER3_VERSION and EXTEPLAYER3_VERSION >= EXTEPLAYER3_LOG_VERSION else 0)
 
 	if config_serviceapp.servicemp3.player.value == "gstplayer":
 		serviceapp_client.setServiceMP3GstPlayer()
@@ -230,17 +277,26 @@ def init_serviceapp_settings():
 init_serviceapp_settings()
 
 
-def _exteplayer3_caps_from_output(data):
+def _player_caps_from_output(data, key):
+	# the first line {"<key>": {"version": n, ...}} of a player started without arguments
 	if isinstance(data, bytes):
 		data = data.decode("utf-8", "ignore")
 	for line in data.splitlines():
 		try:
-			caps = loads(line)["EPLAYER3_EXTENDED"]
+			caps = loads(line)[key]
 			caps["version"] = int(caps["version"])
 			return caps
 		except (ValueError, KeyError, TypeError):
 			pass
 	return None
+
+
+def _exteplayer3_caps_from_output(data):
+	return _player_caps_from_output(data, "EPLAYER3_EXTENDED")
+
+
+def _gstplayer_caps_from_output(data):
+	return _player_caps_from_output(data, "GSTPLAYER_EXTENDED")
 
 
 def _exteplayer3_version_detected(data, retval, extra_args):
@@ -253,10 +309,22 @@ def _exteplayer3_version_detected(data, retval, extra_args):
 		init_serviceapp_settings()
 
 
-# the version of the installed exteplayer3 decides which options it gets
+def _gstplayer_version_detected(data, retval, extra_args):
+	global GSTPLAYER_VERSION, GSTPLAYER_CAPS
+	caps = _gstplayer_caps_from_output(data)
+	if caps is not None and caps != GSTPLAYER_CAPS:
+		GSTPLAYER_CAPS = caps
+		GSTPLAYER_VERSION = caps["version"]
+		print("[ServiceApp] found gstplayer - %d version, %s" % (GSTPLAYER_VERSION, caps))
+		init_serviceapp_settings()
+
+
+# the version of the installed players decides which options they get
 _version_console = Console()
 if serviceapp_client.isExtEplayer3Available():
 	_version_console.ePopen("exteplayer3", _exteplayer3_version_detected)
+if serviceapp_client.isGstPlayerAvailable():
+	_version_console.ePopen("gstplayer2", _gstplayer_version_detected)
 
 
 class ServiceAppSettings(Setup):
@@ -271,6 +339,9 @@ class ServiceAppSettings(Setup):
 		config_list.append((self.indent + _("Embedded subtitles"), gstplayer_options_cfg.subtitle_enabled, _("Turn on the embedded subtitles support.")))
 		config_list.append((self.indent + _("Buffer size"), gstplayer_options_cfg.buffer_size, _("Set buffer size in kilobytes.")))
 		config_list.append((self.indent + _("Buffer duration"), gstplayer_options_cfg.buffer_duration, _("Set buffer duration in seconds.")))
+		# only a gstplayer2 that reports it, it does not start with an unknown option
+		if GSTPLAYER_CAPS.get("playbin3"):
+			config_list.append((self.indent + _("Use playbin3"), gstplayer_options_cfg.playbin3, _("Play with GStreamer's playbin3 instead of playbin. playbin is the default and plays HLS and DASH more reliably, playbin3 can help with some files.")))
 
 	def exteplayer3_options(self, exteplayer3_options_cfg, config_list):
 		config_list.append((self.indent + _("AAC software decoding"), exteplayer3_options_cfg.aac_swdecoding, _("Turn on AAC software decoding.")))
@@ -350,6 +421,7 @@ class ServiceAppSettings(Setup):
 		config_list.append((_("ServiceExtEplayer3 (%s)") % str(serviceapp_client.ID_SERVICEEXTEPLAYER3),))
 		self.player_options("exteplayer3", "serviceexteplayer3", config_list)
 		config_list.append((_("Debug"), config_serviceapp.debug, _("Turn on debug messages")))
+		config_list.append((_("Player log"), config_serviceapp.playerlog, _("Write the own log of gstplayer2 and exteplayer3 to serviceapp-gstplayer2.log and serviceapp-exteplayer3.log next to the enigma2 debug logs. Only for finding errors: verbose writes a lot, the files grow with every playback.")))
 		version = serviceapp_client.getVersion()
 		if version:
 			config_list.append((_("ServiceApp"), ConfigSelection([(version, _("version %s") % version)])))
@@ -414,29 +486,21 @@ class ServiceAppDetectPlayers(Screen):
 		datafnc(data, retval, extra_args)
 		self.detect_next_player()
 
-	def _get_first_json_data_from_string(self, data):
-		jsondata = None
-		for line in data.splitlines():
-			try:
-				jsondata = loads(line)
-				break
-			except ValueError:
-				pass
-		return jsondata
-
 	def detect_gstplayer(self, data, retval, extra_args):
-		global GSTPLAYER_VERSION
-		GSTPLAYER_VERSION = None
-		jsondata = self._get_first_json_data_from_string(data)
-		if jsondata is None:
-			print("[ServiceApp] cannot detect gstplayer version(1)!")
-			return
-		try:
-			GSTPLAYER_VERSION = int(jsondata["GSTPLAYER_EXTENDED"]["version"])
-		except (KeyError, TypeError, ValueError):
-			print("[ServiceApp] cannot detect gstplayer version(2)!")
+		global GSTPLAYER_VERSION, GSTPLAYER_CAPS
+		caps = _gstplayer_caps_from_output(data)
+		if caps is None:
+			GSTPLAYER_VERSION = None
+			GSTPLAYER_CAPS = {}
+			print("[ServiceApp] cannot detect gstplayer version!")
 		else:
-			print("[ServiceApp] found gstplayer - %d version" % GSTPLAYER_VERSION)
+			changed = caps != GSTPLAYER_CAPS
+			GSTPLAYER_VERSION = caps["version"]
+			GSTPLAYER_CAPS = caps
+			print("[ServiceApp] found gstplayer - %d version, %s" % (GSTPLAYER_VERSION, caps))
+			# the background detection sees no change afterwards and would not send them
+			if changed:
+				init_serviceapp_settings()
 
 	def detect_exteplayer3(self, data, retval, extra_args):
 		global EXTEPLAYER3_VERSION, EXTEPLAYER3_CAPS
