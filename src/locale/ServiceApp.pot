@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-27 02:02+0100\n"
+"POT-Creation-Date: 2026-11-27 23:17+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -158,6 +158,9 @@ msgstr ""
 msgid "Offer only the default audio track of a HLS stream instead of all of its languages."
 msgstr ""
 
+msgid "Play with GStreamer's playbin3 instead of playbin. playbin is the default and plays HLS and DASH more reliably, playbin3 can help with some files."
+msgstr ""
+
 msgid "Play with ServiceExtEplayer3"
 msgstr ""
 
@@ -264,6 +267,9 @@ msgid "Turn on explorer to retrieve different quality streams from HLS variant p
 msgstr ""
 
 msgid "Turn on the embedded subtitles support."
+msgstr ""
+
+msgid "Use playbin3"
 msgstr ""
 
 msgid "Variant of a HLS or DASH stream the player picks: Auto and Highest play the best one, Lowest the smallest."

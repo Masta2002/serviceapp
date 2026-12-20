@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: ServiceApp / enigma2\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-27 02:02+0100\n"
+"POT-Creation-Date: 2026-11-27 23:17+0100\n"
 "PO-Revision-Date: 2025-04-13 10:51+0300\n"
 "Last-Translator: Orlandox\n"
 "Language-Team: Orlandox\n"
@@ -156,6 +156,9 @@ msgstr "Ei"
 msgid "Offer only the default audio track of a HLS stream instead of all of its languages."
 msgstr "Tarjoa HLS-lähetyksestä vain oletusääniraita kaikkien kielten sijaan."
 
+msgid "Play with GStreamer's playbin3 instead of playbin. playbin is the default and plays HLS and DASH more reliably, playbin3 can help with some files."
+msgstr ""
+
 msgid "Play with ServiceExtEplayer3"
 msgstr "Toista ServiceExtEplayer3:lla"
 
@@ -263,6 +266,9 @@ msgstr "Ota Explorer käyttöön hakeaksesi erilaatuisia striimeja HLS-version s
 
 msgid "Turn on the embedded subtitles support."
 msgstr "Ota sulautettujen tekstitysten tuki käyttöön."
+
+msgid "Use playbin3"
+msgstr ""
 
 msgid "Variant of a HLS or DASH stream the player picks: Auto and Highest play the best one, Lowest the smallest."
 msgstr "Soittimen valitsema HLS- tai DASH-lähetyksen versio: Automaattinen ja Korkein toistavat parhaan, Matalin pienimmän."

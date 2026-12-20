@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: ServiceApp / enigma2\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-27 02:02+0100\n"
+"POT-Creation-Date: 2026-11-27 23:17+0100\n"
 "PO-Revision-Date: 2017-10-03 20:11+0200\n"
 "Last-Translator: OpenLD | by Javilonas <admin@lonasdigital.com>\n"
 "Language-Team: OpenLD | by Javilonas <admin@lonasdigital.com>\n"
@@ -158,6 +158,9 @@ msgstr "No"
 msgid "Offer only the default audio track of a HLS stream instead of all of its languages."
 msgstr "Ofrecer solo la pista de audio predeterminada de un flujo HLS en lugar de todos sus idiomas."
 
+msgid "Play with GStreamer's playbin3 instead of playbin. playbin is the default and plays HLS and DASH more reliably, playbin3 can help with some files."
+msgstr ""
+
 msgid "Play with ServiceExtEplayer3"
 msgstr "Reproducir con ServiceExtEplayer3"
 
@@ -265,6 +268,9 @@ msgstr "Activar el navegador para recuperar diferentes streams de calidad de la 
 
 msgid "Turn on the embedded subtitles support."
 msgstr "Activar el soporte de subtítulos incrustados"
+
+msgid "Use playbin3"
+msgstr ""
 
 msgid "Variant of a HLS or DASH stream the player picks: Auto and Highest play the best one, Lowest the smallest."
 msgstr "Variante de un flujo HLS o DASH que elige el reproductor: Auto y Máxima reproducen la mejor, Mínima la más pequeña."

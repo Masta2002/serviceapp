@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-27 02:02+0100\n"
+"POT-Creation-Date: 2026-11-27 23:17+0100\n"
 "PO-Revision-Date: 2018-07-28 11:56+0200\n"
 "Last-Translator: Pr2\n"
 "Language-Team: \n"
@@ -161,6 +161,9 @@ msgstr "Non"
 msgid "Offer only the default audio track of a HLS stream instead of all of its languages."
 msgstr "Ne proposer que la piste audio par défaut d'un flux HLS au lieu de toutes ses langues."
 
+msgid "Play with GStreamer's playbin3 instead of playbin. playbin is the default and plays HLS and DASH more reliably, playbin3 can help with some files."
+msgstr ""
+
 msgid "Play with ServiceExtEplayer3"
 msgstr "Lire avec ServiceExtEplayer3"
 
@@ -268,6 +271,9 @@ msgstr "Activer l’explorateur pour récupérer les différentes qualités de f
 
 msgid "Turn on the embedded subtitles support."
 msgstr "Activer le support des sous-titres embarqués."
+
+msgid "Use playbin3"
+msgstr ""
 
 msgid "Variant of a HLS or DASH stream the player picks: Auto and Highest play the best one, Lowest the smallest."
 msgstr "Variante d'un flux HLS ou DASH choisie par le lecteur : Auto et La plus haute lisent la meilleure, La plus basse la plus petite."

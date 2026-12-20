@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: ServiceApp / enigma2\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-27 02:02+0100\n"
+"POT-Creation-Date: 2026-11-27 23:17+0100\n"
 "PO-Revision-Date: 2020-03-02 22:16+0800\n"
 "Last-Translator: igorrrrr <igorzhugan66@gmail.com>\n"
 "Language-Team: igorrrrr <igorzhugan66@gmail.com>\n"
@@ -156,6 +156,9 @@ msgstr "否"
 msgid "Offer only the default audio track of a HLS stream instead of all of its languages."
 msgstr "仅提供 HLS 流的默认音轨，而不是其所有语言。"
 
+msgid "Play with GStreamer's playbin3 instead of playbin. playbin is the default and plays HLS and DASH more reliably, playbin3 can help with some files."
+msgstr ""
+
 msgid "Play with ServiceExtEplayer3"
 msgstr "使用ServiceExtEplayer3"
 
@@ -263,6 +266,9 @@ msgstr "打开资源管理器以从HLS变体播放列表中检索不同质量的
 
 msgid "Turn on the embedded subtitles support."
 msgstr "打开嵌入式字幕支持"
+
+msgid "Use playbin3"
+msgstr ""
 
 msgid "Variant of a HLS or DASH stream the player picks: Auto and Highest play the best one, Lowest the smallest."
 msgstr "播放器选择的 HLS 或 DASH 流变体：自动和最高播放最佳的，最低播放最小的。"

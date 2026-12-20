@@ -3,7 +3,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: ServiceApp / enigma2\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-11-27 02:02+0100\n"
+"POT-Creation-Date: 2026-11-27 23:17+0100\n"
 "PO-Revision-Date: 2026-10-16 10:00+0300\n"
 "Last-Translator: audi06_19 <info@dreamosat-forum.com>\n"
 "Language-Team: Turkish\n"
@@ -158,6 +158,9 @@ msgstr "Hayır"
 msgid "Offer only the default audio track of a HLS stream instead of all of its languages."
 msgstr "Bir HLS yayınının tüm dilleri yerine yalnızca varsayılan ses parçasını sun."
 
+msgid "Play with GStreamer's playbin3 instead of playbin. playbin is the default and plays HLS and DASH more reliably, playbin3 can help with some files."
+msgstr ""
+
 msgid "Play with ServiceExtEplayer3"
 msgstr "ServiceExtEplayer3 ile oynat"
 
@@ -265,6 +268,9 @@ msgstr "HLS varyant oynatma listesindeki farklı kalitedeki akışları bulup al
 
 msgid "Turn on the embedded subtitles support."
 msgstr "Gömülü altyazı desteğini açar."
+
+msgid "Use playbin3"
+msgstr ""
 
 msgid "Variant of a HLS or DASH stream the player picks: Auto and Highest play the best one, Lowest the smallest."
 msgstr "Oynatıcının seçtiği HLS veya DASH yayın varyantı: Otomatik ve En yüksek en iyisini, En düşük en küçüğünü oynatır."

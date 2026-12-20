@@ -466,6 +466,17 @@ int PlayerBackend::getErrorMessage(errorMessage& error)
 	return 0;
 }
 
+int PlayerBackend::getLastErrorMessage(errorMessage& error)
+{
+	eSingleLocker l_(mStreamsLock);
+	if (!pLastErrorMessage)
+	{
+		return -1;
+	}
+	error = *pLastErrorMessage;
+	return 0;
+}
+
 /* The GUI asks for the track counts often (skin converters, the InfoBar on
  * every evUpdatedInfo); a wait blocked it up to 500 ms each time. The player
  * sends both lists at the start and again when they change (a_l, s_l), so
@@ -766,6 +777,9 @@ void PlayerBackend::gotMessage(const PlayerBackend::Message& message)
 		case Message::coverAvailable:
 			gotPlayerMessage(PlayerMessage::coverAvailable);
 			break;
+		case Message::bufferingChanged:
+			gotPlayerMessage(PlayerMessage::bufferingChanged);
+			break;
 		case Message::tGetLength:
 			if(mDebug)
 				eDebug("PlayerBackend::gotMessage - tGetLength");
@@ -1057,6 +1071,13 @@ void PlayerBackend::recvSubtitleFlush()
 				unlink(images[i].file.c_str());
 			mSubtitles.pop();
 		}
+		/* the flush goes into the queue: a subtitleAvailable of an older cue,
+		 * still waiting in the main thread, pulled the cues after the flush
+		 * before the flush message came and they were dropped with the old
+		 * ones (box test: the first PGS page after a track switch missing) */
+		subtitleMessage flush;
+		flush.flush = true;
+		mSubtitles.push(flush);
 	}
 	mMessageMain.send(Message(Message::subtitleFlush));
 }
