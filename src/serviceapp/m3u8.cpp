@@ -318,7 +318,7 @@ public:
                 ssize_t result = readSome(m_ssl, m_sd, m_buffer, sizeof(m_buffer), m_deadline);
                 if (result == -2)
                 {
-                    fprintf(stderr, "[%s] - timed out (%d ms for the whole fetch)\n", __func__, M3U8_FETCH_TIMEOUT_MS);
+                    fprintf(stderr, "[%s] - timed out (the time for the whole fetch is up)\n", __func__);
                     return -1;
                 }
                 if (result < 0)

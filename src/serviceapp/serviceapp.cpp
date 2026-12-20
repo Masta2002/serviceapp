@@ -357,13 +357,14 @@ void eServiceApp::passthroughFix() {
 
 /* Starts reading the variants of m_ref.path in the background; false if
  * there is nothing to read (not an HLS url) or no thread: the subservices are
- * then known to be none. The result comes to subservicesExplored(). */
-bool eServiceApp::exploreSubservices() {
+ * then known to be none. The result comes to subservicesExplored();
+ * forStart: the player waits for it, a shorter time for the fetch. */
+bool eServiceApp::exploreSubservices(bool forStart) {
 	if (!isM3U8Url(m_ref.path)) {
 		eDebug("eServiceApp::fillSubservices - failed to retrieve subservices, not supported url");
 		return false;
 	}
-	return m_hls_explorer->start(m_ref.path, getHttpHeaders(m_ref.path));
+	return m_hls_explorer->start(m_ref.path, getHttpHeaders(m_ref.path), forStart ? M3U8_AUTOSELECT_TIMEOUT_MS : M3U8_FETCH_TIMEOUT_MS);
 }
 
 void eServiceApp::cancelSubservicesExplorer() {
@@ -1149,7 +1150,8 @@ void eServiceApp::gotExtPlayerMessage(int message) {
 				}
 				if (m_live_reconnects < 5) {
 					m_live_reconnects++;
-					eDebug("[ServiceApp] live stream ended, reconnect %d/5", m_live_reconnects);
+					/* a stream that never played gets 2 tries (isLiveStream) */
+					eDebug("[ServiceApp] live stream ended, reconnect %d/%d", m_live_reconnects, !m_player_started && m_player_start_time == 0 ? 2 : 5);
 					m_live_reconnect_timer->start(m_live_reconnects == 1 ? 500 : 3000, true);
 					break;
 				}
@@ -1300,6 +1302,13 @@ void eServiceApp::gotExtPlayerMessage(int message) {
 #endif
 			break;
 		}
+		case PlayerMessage::lengthChanged:
+			/* InfoBarSeek asks isCurrentlySeekable() again: the seek keys of a
+			 * film whose length came after signalEventUpdatedInfo() stayed off */
+			if (m_debug)
+				eDebug("eServiceApp::gotExtPlayerMessage - lengthChanged");
+			m_event(this, evSeekableStatusChanged);
+			break;
 		default:
 			if (m_debug)
 				eDebug("eServiceApp::gotExtPlayerMessage - unhandled message");
@@ -1339,7 +1348,7 @@ RESULT eServiceApp::start() {
 	if (options->HLSExplorer && options->autoSelectStream && !m_subservices_checked) {
 		/* the variant is picked from the master playlist: the player starts
 		 * when it has been read (subservicesExplored), the GUI goes on */
-		if (exploreSubservices()) {
+		if (exploreSubservices(true)) {
 			m_hls_start_pending = true;
 			return 0;
 		}
@@ -1450,8 +1459,28 @@ bool eServiceApp::isLiveStream() {
 	 * while it is reconnected (a first open that fails ends as before) */
 	if (!m_is_streaming || m_start_path.compare(0, 7, "file://") == 0)
 		return false;
-	if (!m_player_started)
+	if (!m_player_started) {
+		/* never played (m_player_start_time 0): a timeout of the first open
+		 * is tried twice more. A cold IPTV channel sends nothing for 15-20 s
+		 * to its first client and plays at the second open; gstplayer2 got
+		 * that reconnect (it starts before the open), exteplayer3 (it starts
+		 * after it) ended with -110 */
+		if (m_player_start_time == 0) {
+			if (m_live_reconnects >= 2) {
+				eDebug("[ServiceApp] live stream: giving up after 2 reconnects, it never played");
+				return false;
+			}
+			if (m_live_reconnects > 0)
+				return true;
+			errorMessage e;
+			if (player->getErrorMessage(e) == 0 && e.code == -110) {
+				eDebug("[ServiceApp] the first open timed out, trying again");
+				return true;
+			}
+			return false;
+		}
 		return m_live_reconnects > 0;
+	}
 	return player->lengthMs() <= 0;
 }
 
@@ -1699,6 +1728,19 @@ RESULT eServiceApp::selectTrack(unsigned int i) {
 	return 0;
 }
 
+/* the channels of a layout name: "5.1" 6, "7.1" 8, "mono" 1, "stereo" 2;
+ * 0 for a name that does not say it */
+static int layoutChannels(const std::string& layout) {
+	if (layout == "mono")
+		return 1;
+	if (layout == "stereo")
+		return 2;
+	int main_ch = 0, lfe = 0;
+	if (sscanf(layout.c_str(), "%d.%d", &main_ch, &lfe) == 2 && main_ch > 0 && lfe >= 0)
+		return main_ch + lfe;
+	return 0;
+}
+
 RESULT eServiceApp::getTrackInfo(iAudioTrackInfo& trackInfo, unsigned int n) {
 	audioStream track;
 	if (player->audioGetTrackInfo(track, n) < 0) {
@@ -1728,11 +1770,16 @@ RESULT eServiceApp::getTrackInfo(iAudioTrackInfo& trackInfo, unsigned int n) {
 	if (!track.codec_name.empty()) {
 		desc = track.codec_name;
 	}
-	/* the layout the player names ("5.1(side)" -> "5.1"), else one from the channel count */
+	/* the layout the player names ("5.1(side)" -> "5.1"), else one from the
+	 * channel count. The layout is the one of the open; the channel count is
+	 * kept live (an ad break switching 5.1 to 2.0 on the same track, 7.1
+	 * DD+ that FFmpeg lists as 5.1): a layout with another count is not used. */
 	std::string layout = track.channel_layout;
 	size_t paren = layout.find('(');
 	if (paren != std::string::npos)
 		layout.erase(paren);
+	if (track.channels > 0 && layoutChannels(layout) != track.channels)
+		layout.clear();
 	if (!layout.empty() && isdigit((unsigned char)layout[0])) {
 		desc += " " + layout;
 	} else if (layout == "mono" || layout == "stereo") {
@@ -2680,7 +2727,8 @@ long long eStaticServiceAppInfo::getFileSize(const eServiceReference& ref) {
 
 RESULT eStaticServiceAppInfo::getEvent(const eServiceReference& ref, ePtr<eServiceEvent>& evt, time_t start_time) {
 #ifdef HAVE_EPG
-	if (ref.path.find("://") != std::string::npos) {
+	/* no EPG cache (yet) on some images: no event instead of a crash */
+	if (ref.path.find("://") != std::string::npos && eEPGCache::getInstance()) {
 		eServiceReference equivalentref(ref);
 		equivalentref.type = eServiceFactoryApp::idServiceMP3;
 		equivalentref.path.clear();

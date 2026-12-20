@@ -70,7 +70,7 @@ class eServiceApp : public sigc::trackable,
 	 * waits for it with m_hls_start_pending and goes on in startPlayer() */
 	std::unique_ptr<HlsExplorer> m_hls_explorer;
 	bool m_hls_start_pending = false;
-	bool exploreSubservices();
+	bool exploreSubservices(bool forStart = false);
 	void subservicesExplored(const std::vector<M3U8StreamInfo>& streams);
 	void cancelSubservicesExplorer();
 	void startPlayer();
