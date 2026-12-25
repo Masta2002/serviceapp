@@ -11,7 +11,7 @@
 
 void PlayerApp::handleJsonStr(const std::string& data)
 {
-	eLog(5, "PlayerApp::handleJsonStr: %s", data.c_str());
+	eLog(5, "PlayerApp::handleJsonStr: %s", maskSecrets(data).c_str());
 	cJSON *json = cJSON_Parse(data.c_str());
 	if (!json)
 	{
@@ -56,10 +56,13 @@ static size_t trimLine(const char *data, size_t len)
 
 void PlayerApp::outputLine(const char *data, size_t len)
 {
+	if (!mLogOutput && !mLogFile)
+		return;
+	const std::string line = maskSecrets(std::string(data, len));
 	if (mLogOutput)
-		logLine(data, len);
+		logLine(line.data(), line.size());
 	if (mLogFile)
-		writeLogFile(data, len);
+		writeLogFile(line.data(), line.size());
 }
 
 void PlayerApp::openLogFile(const std::vector<std::string> &args)
@@ -76,7 +79,7 @@ void PlayerApp::openLogFile(const std::vector<std::string> &args)
 	setvbuf(mLogFile, NULL, _IOLBF, 0);
 	std::string cmd;
 	for (size_t i = 0; i < args.size(); i++)
-		cmd += (i ? " " : "") + args[i];
+		cmd += (i ? " " : "") + argForLog(args, i);
 	std::string line = "---- " + cmd;
 	writeLogFile(line.data(), line.size());
 }
@@ -215,7 +218,7 @@ void PlayerApp::handleOutput(const char *data, size_t len)
 
 void PlayerApp::stderrData(const char *data, int len)
 {
-	eLog(5, "PlayerApp::stderrData: %.*s", len, data);
+	eLog(5, "PlayerApp::stderrData: %s", maskSecrets(std::string(data, len)).c_str());
 	if (parseOutput == STD_ERROR && len > 0)
 	{
 		handleOutput(data, len);
@@ -228,7 +231,7 @@ void PlayerApp::stderrData(const char *data, int len)
 
 void PlayerApp::stdoutData(const char *data, int len)
 {
-	eLog(5, "PlayerApp::stdoutData: %.*s", len, data);
+	eLog(5, "PlayerApp::stdoutData: %s", maskSecrets(std::string(data, len)).c_str());
 	if (parseOutput == STD_OUTPUT && len > 0)
 	{
 		handleOutput(data, len);
@@ -286,9 +289,9 @@ int PlayerApp::processStart(eMainloop *context)
 		{
 			cargs[i] = args[i].c_str();
 			if (i != 0 && cargs[i][0] != '-')
-				eDebugNoNewLine("\"%s\" ", cargs[i]);
+				eDebugNoNewLine("\"%s\" ", argForLog(args, i).c_str());
 			else
-				eDebugNoNewLine("%s ", cargs[i]);
+				eDebugNoNewLine("%s ", argForLog(args, i).c_str());
 		}
 	}
 	int ret = console->execute(context, cargs[0], cargs.data());

@@ -384,6 +384,249 @@ bool urlUnquote(const std::string &in, std::string &out, bool plusAsSpace)
     return true;
 }
 
+/* ---- masking of the log lines ---- */
+
+static std::string lowerAscii(const std::string &in)
+{
+    std::string out(in);
+    std::transform(out.begin(), out.end(), out.begin(), [](unsigned char c) { return (char)std::tolower(c); });
+    return out;
+}
+
+static bool endsWithAny(const std::string &text, const std::vector<std::string> &ends)
+{
+    return std::any_of(ends.begin(), ends.end(), [&text](const std::string &end) {
+        return text.size() >= end.size() && text.compare(text.size() - end.size(), end.size(), end) == 0;
+    });
+}
+
+// a header with credentials (lower case): its value goes up to the end of the line
+static bool isSecretHeader(const std::string &name)
+{
+    static const std::vector<std::string> headers = {"cookie", "authorization"};
+    static const std::vector<std::string> ends = {"-token", "-key"};
+    // #EXT-X-KEY: of a playlist names the key file, not the key
+    const bool option = name[0] == '-' || name.compare(0, 6, "ext-x-") == 0;
+    return endsWithAny(name, headers) || (!option && endsWithAny(name, ends));
+}
+
+// a parameter name (lower case) that is a secret; the short, common names only
+// in a query or in the header fragment of a url
+static bool isSecretParam(const std::string &name, bool inUrl)
+{
+    static const std::vector<std::string> ends = {"token", "password", "passwd", "pwd", "secret", "signature",
+        "apikey", "api_key", "api-key", "_key", "cookie", "authorization", "sessionid"};
+    static const std::vector<std::string> urlNames = {"user", "username", "pass", "key", "auth", "sig", "hmac",
+        "mac", "sn", "device_id", "client_id", "hdnts", "hdnea", "hdntl"};
+    return endsWithAny(name, ends)
+        || (inUrl && std::find(urlNames.begin(), urlNames.end(), name) != urlNames.end());
+}
+
+// "1234", "1234.ts"; any: every extension, else only those of a live stream
+static bool isStreamId(const std::string &segment, bool any)
+{
+    size_t digits = segment.find_first_not_of("0123456789");
+    if (digits == 0 || segment.empty())
+        return false;
+    if (digits == std::string::npos)
+        return true;
+    std::string ext = segment.substr(digits);
+    return any ? ext[0] == '.' : ext == ".ts" || ext == ".m3u8";
+}
+
+/* the account in the path of an Xtream url: /live/<user>/<password>/1.ts,
+ * /timeshift/<user>/<password>/<min>/<start>/1.ts, /play/<token>/ts and, only
+ * where the text is known to be a url, the short form /<user>/<password>/1 */
+static std::string maskUrlPath(const std::string &path, bool isUrl)
+{
+    std::vector<std::string> segments;
+    size_t start = 1;
+    while (start <= path.size())
+    {
+        size_t end = std::min(path.find('/', start), path.size());
+        segments.push_back(path.substr(start, end - start));
+        start = end + 1;
+    }
+    const size_t count = segments.size();
+    if (count < 2)
+        return path;
+    const std::string kind = lowerAscii(segments[0]);
+    const std::string &last = segments[count - 1];
+    size_t first = 0;
+    size_t masked = 0;
+    if ((count == 4 && (kind == "live" || kind == "movie" || kind == "series") && isStreamId(last, true))
+            || (count == 6 && kind == "timeshift" && isStreamId(last, true)))
+    {
+        first = 1;
+        masked = 2;
+    }
+    else if (kind == "play" && segments[1].size() >= 16)
+    {
+        first = 1;
+        masked = 1;
+    }
+    else if (isUrl && count == 3 && isStreamId(last, false))
+        masked = 2;
+    std::string out;
+    for (size_t i = 0; i < count; i++)
+        out += "/" + (i >= first && i < first + masked ? std::string("***") : segments[i]);
+    return out;
+}
+
+// user:password@ and the paths of the urls and of the request line
+static std::string maskUrls(const std::string &text)
+{
+    static const char *const pathEnd = "?#& \t\r\n\"'<>|\\";
+    std::string out;
+    out.reserve(text.size());
+    size_t pos = 0;
+    while (pos < text.size())
+    {
+        const bool lineStart = pos == 0 || text[pos - 1] == '\n';
+        if (lineStart && text.compare(pos, 5, "GET /") == 0)
+        {
+            size_t end = std::min(text.find_first_of(pathEnd, pos + 4), text.size());
+            out += "GET " + maskUrlPath(text.substr(pos + 4, end - pos - 4), true);
+            pos = end;
+        }
+        else if (lineStart && text[pos] == '/')
+        {
+            // a relative url of a playlist, but also the path of a local file
+            size_t end = std::min(text.find_first_of(pathEnd, pos), text.size());
+            out += maskUrlPath(text.substr(pos, end - pos), false);
+            pos = end;
+        }
+        else if (text.compare(pos, 3, "://") == 0)
+        {
+            out += "://";
+            pos += 3;
+            size_t end = std::min(text.find_first_of("/?# \t\r\n\"'<>|\\", pos), text.size());
+            // resolve://http://... : the next round takes the inner url
+            if (text.compare(end, 2, "//") == 0)
+                continue;
+            size_t at = text.rfind('@', end);
+            if (at != std::string::npos && at >= pos && at < end)
+            {
+                out += "***";
+                pos = at;
+            }
+            out += text.substr(pos, end - pos);
+            pos = end;
+            if (pos < text.size() && text[pos] == '/')
+            {
+                end = std::min(text.find_first_of(pathEnd, pos), text.size());
+                out += maskUrlPath(text.substr(pos, end - pos), true);
+                pos = end;
+            }
+        }
+        else
+            out += text[pos++];
+    }
+    return out;
+}
+
+// the character of a "%xx" at pos, 0 without one
+static char escapedChar(const std::string &text, size_t pos)
+{
+    if (pos + 2 >= text.size() || text[pos] != '%')
+        return 0;
+    int high = hexValue(text[pos + 1]);
+    int low = hexValue(text[pos + 2]);
+    return high < 0 || low < 0 ? 0 : (char)((high << 4) | low);
+}
+
+// the end of a parameter value that starts at pos; escaped: the "=" was a "%3D"
+static size_t paramValueEnd(const std::string &text, size_t pos, const std::string &name, bool escaped)
+{
+    const bool header = isSecretHeader(name);
+    const bool list = header || endsWithAny(name, {"_key"}); // kid:key,kid:key
+    const std::string stops = header ? "&\r\n\"" : list ? "&#| \t\r\n\"'<>\\" : "&#|,; \t\r\n\"'<>()\\";
+    for (; pos < text.size(); pos++)
+    {
+        if (stops.find(text[pos]) != std::string::npos)
+            break;
+        const char c = escaped ? escapedChar(text, pos) : 0;
+        if (c == '&' || c == '#' || c == '|')
+            break;
+    }
+    return pos;
+}
+
+// name=value, name%3Dvalue and "Header: value"
+static std::string maskParams(const std::string &text)
+{
+    std::string out;
+    out.reserve(text.size());
+    char before = '\n';
+    size_t pos = 0;
+    while (pos < text.size())
+    {
+        size_t end = pos;
+        while (end < text.size() && (std::isalnum((unsigned char)text[end]) || text[end] == '_' || text[end] == '-'))
+            end++;
+        if (end == pos)
+        {
+            const char c = escapedChar(text, pos);
+            before = c ? c : text[pos];
+            out.append(text, pos, c ? 3 : 1);
+            pos += c ? 3 : 1;
+            continue;
+        }
+        const std::string name = lowerAscii(text.substr(pos, end - pos));
+        const bool inUrl = before == '?' || before == '&' || before == '#' || before == ';';
+        before = text[end - 1];
+        out.append(text, pos, end - pos);
+        pos = end;
+        const bool escaped = escapedChar(text, pos) == '=';
+        if (escaped || (pos < text.size() && text[pos] == '='))
+        {
+            if (!isSecretParam(name, inUrl))
+                continue;
+            size_t value = pos + (escaped ? 3 : 1);
+            end = paramValueEnd(text, value, name, escaped);
+            out.append(text, pos, value - pos);
+            if (end > value)
+                out += "***";
+            pos = end;
+            before = '=';
+        }
+        else if (pos < text.size() && text[pos] == ':' && isSecretHeader(name))
+        {
+            size_t value = std::min(text.find_first_not_of(" \t", pos + 1), text.size());
+            end = std::min(text.find_first_of("\r\n", value), text.size());
+            out.append(text, pos, value - pos);
+            if (end > value)
+                out += "***";
+            pos = end;
+        }
+    }
+    return out;
+}
+
+std::string maskSecrets(const std::string &text)
+{
+    return maskParams(maskUrls(text));
+}
+
+std::string argForLog(const std::vector<std::string> &args, size_t i)
+{
+    const std::string &arg = args[i];
+    if (i > 0)
+    {
+        const std::string &option = args[i - 1];
+        if (option == "--key")
+        {
+            // kid:key, the key id tells which one was given
+            size_t colon = arg.find(':');
+            return colon == std::string::npos ? "***" : arg.substr(0, colon + 1) + "***";
+        }
+        // the CENC keys of exteplayer3 for all, the video and the audio tracks
+        if (option == "-5" || option == "-6" || option == "-7")
+            return "***";
+    }
+    return maskSecrets(arg);
+}
+
 // a name or value of the fragment as the user wrote it; a stray '%' (no
 // escape) keeps that one text as it is instead of failing all headers
 static std::string headerUnquote(const std::string &in)
@@ -391,7 +634,8 @@ static std::string headerUnquote(const std::string &in)
     std::string out;
     if (urlUnquote(in, out, true))
         return out;
-    fprintf(stderr, "getHeaders - cannot unquote '%s', taking it as it is\n", in.c_str());
+    // not the text itself: it may be a cookie or a token
+    fprintf(stderr, "getHeaders - cannot unquote a text of %zu characters, taking it as it is\n", in.size());
     return in;
 }
 
@@ -423,7 +667,7 @@ HeaderMap getHeaders(const std::string& url)
             if (name.find_first_of(forbidden) != std::string::npos
                     || value.find_first_of(forbidden) != std::string::npos)
             {
-                fprintf(stderr, "getHeaders - dropping header with CR/LF/NUL: '%s'\n", pair.c_str());
+                fprintf(stderr, "getHeaders - dropping header with CR/LF/NUL: '%s'\n", maskSecrets(pair).c_str());
                 continue;
             }
             if (!name.empty() && !value.empty())

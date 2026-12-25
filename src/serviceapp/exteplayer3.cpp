@@ -859,7 +859,7 @@ void ExtEplayer3::handleJsonOutput(cJSON *json)
 		errorMessage e;
 		e.code = cJsonGetInt(value, "code", -1);
 		e.message = cJsonGetStr(value, "msg");
-		eWarning("ExtEPlayer3::handleJsonOutput - player error %d: %s", e.code, e.message.c_str());
+		eWarning("ExtEPlayer3::handleJsonOutput - player error %d: %s", e.code, maskSecrets(e.message).c_str());
 		mErrorReported = true;
 		recvErrorMessage(e);
 	}

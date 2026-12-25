@@ -106,6 +106,13 @@ int convertToUTF8(const std::string &input_string, const std::string &input_enco
 int convertToUTF8(const std::string &input_string, std::string &output_string);
 #endif
 HeaderMap getHeaders(const std::string& url);
+/* a text for the log without its secrets, users post their logs: CENC keys,
+ * tokens, passwords, cookies and the account in the path of an Xtream url
+ * become "***", the names stay. Works on any text (also player output). */
+std::string maskSecrets(const std::string &text);
+/* argument i of a player command line for the log: maskSecrets() and the
+ * keys that follow --key, -5, -6 and -7 */
+std::string argForLog(const std::vector<std::string> &args, size_t i);
 /* percent-decoding, false on a broken escape ('%' without two hex digits);
  * plusAsSpace for form encoding (the header fragment), not for URL parts
  * such as the user info */

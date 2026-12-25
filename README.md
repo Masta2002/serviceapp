@@ -333,9 +333,19 @@ The `-L` levels go only to an exteplayer3 178 and newer; an older one still
 has its output (its errors) in the file. Verbose is meant for finding errors:
 it writes a lot, set it back to No afterwards.
 
+ServiceApp writes `***` for CENC keys, tokens, passwords, cookies and the user
+and password in the path of an Xtream url, in the enigma2 debug log and in the
+files it writes itself. A file that the player writes (`--log`) is not changed:
+look through it before you post it.
+
 ## 📝 Changelog
 
 The full list of commits of a version is in its [GitHub release](https://github.com/oe-mirrors/serviceapp/releases).
+
+### 0.7.1
+
+- the description of a local film from the `.eit` file next to it, in the movie list and during playback, as with servicemp3
+- keys, tokens, passwords, cookies and Xtream accounts are masked in the log
 
 ### 0.7
 
