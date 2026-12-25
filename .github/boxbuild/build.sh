@@ -8,7 +8,7 @@ set -euo pipefail
 
 HERE=$(cd "$(dirname "$0")" && pwd)
 W=${GITHUB_WORKSPACE:-$PWD}
-FEED=${FEED:-https://feeds2.mynonpublic.com/8.0.0-beta/vuuno4kse}
+FEED=${FEED:-https://feeds2.mynonpublic.com/8.1.0~beta/vuuno4kse}
 FEED_ARCH=${FEED_ARCH:-cortexa15hf-neon-vfpv4}
 FEEDS="$FEED/$FEED_ARCH,$FEED/all,$FEED/vuuno4kse"
 SR=$W/../sysroot

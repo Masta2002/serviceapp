@@ -6,7 +6,7 @@ name: Box build
 
 on:
   push:
-    branches: [ci/box-build, ci/box-build-80]
+    branches: [ci/box-build, ci/box-build-80, ci/box-build-81]
   workflow_dispatch:
 
 permissions:
