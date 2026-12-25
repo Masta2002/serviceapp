@@ -18,6 +18,7 @@
 #include <lib/service/service.h>
 #ifdef HAVE_EPG
 #include <lib/dvb/epgcache.h>
+#include <lib/service/event.h>
 #endif
 #include <lib/dvb/idvb.h>
 #include <lib/dvb/db.h>
@@ -452,6 +453,23 @@ void eServiceApp::fillSubservices(const std::vector<M3U8StreamInfo>& streams) {
 }
 
 #ifdef HAVE_EPG
+/* the event of a local film from the .eit file next to it, as servicemp3 does */
+static bool readEitFile(const std::string& path, ePtr<eServiceEvent>& evt) {
+	size_t dot = path.rfind('.');
+	size_t slash = path.rfind('/');
+	if (dot == std::string::npos || (slash != std::string::npos && dot < slash))
+		return false;
+	std::string filename = path.substr(0, dot) + ".eit";
+	/* parseFrom() logs a file it cannot open, most films have none */
+	if (access(filename.c_str(), R_OK) != 0)
+		return false;
+	ePtr<eServiceEvent> event = new eServiceEvent;
+	if (event->parseFrom(filename, 0))
+		return false;
+	evt = event;
+	return true;
+}
+
 void eServiceApp::updateEpgCacheNowNext() {
 	bool update = false;
 	ePtr<eServiceEvent> next = 0;
@@ -1037,7 +1055,7 @@ void eServiceApp::urlResolved(int success) {
 		if (url.compare(0, m_resolve_uri.size(), m_resolve_uri) != 0) {
 			m_ref.path = url;
 			if (m_debug)
-				eDebug("eServiceApp::urlResolved: %s", m_ref.path.c_str());
+				eDebug("eServiceApp::urlResolved: %s", maskSecrets(m_ref.path).c_str());
 			start();
 			return;
 		}
@@ -1325,6 +1343,10 @@ RESULT eServiceApp::connectEvent(const sigc::slot<void(iPlayableService*, int)>&
 
 RESULT eServiceApp::start() {
 	if (!m_event_started) {
+#ifdef HAVE_EPG
+		if (!m_is_streaming)
+			readEitFile(m_ref.path, m_event_now);
+#endif
 		m_event(this, evUpdatedEventInfo);
 		m_event(this, evStart);
 		m_event_started = true;
@@ -1500,7 +1522,7 @@ bool eServiceApp::isPermanentPlayerError() {
 		case SAPP_FFERRTAG(0xF8, '4', '0', '3'):
 		case SAPP_FFERRTAG(0xF8, '4', '0', '4'):
 		case SAPP_FFERRTAG(0xF8, '4', 'X', 'X'):
-			eDebug("[ServiceApp] player error %d (%s): no reconnect", e.code, e.message.c_str());
+			eDebug("[ServiceApp] player error %d (%s): no reconnect", e.code, maskSecrets(e.message).c_str());
 			return true;
 		default:
 			return false;
@@ -1510,7 +1532,7 @@ bool eServiceApp::isPermanentPlayerError() {
 void eServiceApp::liveReconnect() {
 	if (m_stopping)
 		return;
-	eDebug("[ServiceApp] live stream: reconnecting %s", m_start_path.c_str());
+	eDebug("[ServiceApp] live stream: reconnecting %s", maskSecrets(m_start_path).c_str());
 	/* keep the audio track; the subtitle track is selected again at the start */
 	int audio_track = player->audioGetCurrentTrackNum();
 	if (audio_track > 0)
@@ -2734,6 +2756,8 @@ RESULT eStaticServiceAppInfo::getEvent(const eServiceReference& ref, ePtr<eServi
 		equivalentref.path.clear();
 		return eEPGCache::getInstance()->lookupEventTime(equivalentref, start_time, evt);
 	}
+	if (ref.path.find("://") == std::string::npos && readEitFile(ref.path, evt))
+		return 0;
 	evt = 0;
 #endif
 	return -1;

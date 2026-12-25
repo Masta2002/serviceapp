@@ -16,6 +16,7 @@
 #include <time.h>
 
 #include "cJSON/cJSON.h"
+#include "common.h"
 #include "myconsole.h"
 #include "subtitles/subtitles.h"
 
@@ -603,7 +604,7 @@ class PlayerBackend: public sigc::trackable, public eThread, public eMainloop, p
 	void recvSeekRelative(int status, int seconds){eDebug("PlayerBackend::recvSeekRelative %ds", seconds);}
 	void recvErrorMessage(errorMessage& message){
 		if (mDebug)
-			eDebug("PlayerBackend: %s %d '%s'", message.fatal ? "error" : "message", message.code, message.message.c_str());
+			eDebug("PlayerBackend: %s %d '%s'", message.fatal ? "error" : "message", message.code, maskSecrets(message.message).c_str());
 		{
 			eSingleLocker l_(mStreamsLock);
 			pLastErrorMessage = message;

@@ -63,9 +63,9 @@ void scriptrun::run(eMainloop *context)
         {
             cargs[i] = args[i].c_str();
             if (i != 0 && cargs[i][0] != '-')
-                eDebugNoNewLine("\"%s\" ", cargs[i]);
+                eDebugNoNewLine("\"%s\" ", argForLog(args, i).c_str());
             else
-                eDebugNoNewLine("%s ", cargs[i]);
+                eDebugNoNewLine("%s ", argForLog(args, i).c_str());
         }
     }
     // vfork suspends the parent until execvp, so args/cargs may go after this
@@ -101,7 +101,7 @@ ResolveUrl::ResolveUrl(const std::string &url):
     mMessageThread(this, 1, "scriptrun"),
     mWaitForStop(false)
 {
-    eDebug("ResolveUrl::ResolveUrl %s", url.c_str());
+    eDebug("ResolveUrl::ResolveUrl %s", maskSecrets(url).c_str());
     CONNECT(mMessageThread.recv_msg, ResolveUrl::gotMessage);
     CONNECT(mMessageMain.recv_msg, ResolveUrl::gotMessage);
     pthread_mutex_init(&mWaitForStopMutex, NULL);

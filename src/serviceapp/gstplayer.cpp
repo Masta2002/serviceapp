@@ -565,7 +565,7 @@ void GstPlayer::handleJsonOutput(cJSON *json)
 		 * ends the stream. Older gstplayer versions do not send it. */
 		if (!cJsonGetInt(value, "fatal", 1))
 		{
-			eWarning("GstPlayer::handleJsonOutput - GStreamer error, playback goes on: %s", e.message.c_str());
+			eWarning("GstPlayer::handleJsonOutput - GStreamer error, playback goes on: %s", maskSecrets(e.message).c_str());
 			return;
 		}
 		e.code = gstErrorCode(cJsonGetStr(value, "domain"), cJsonGetInt(value, "code", -1), cJsonGetInt(value, "http", 0));
@@ -574,10 +574,10 @@ void GstPlayer::handleJsonOutput(cJSON *json)
 		 * http 0) which would hide an HTTP 403/404 from the reconnect rule */
 		if (mErrorReported)
 		{
-			eWarning("GstPlayer::handleJsonOutput - GStreamer error after the error, ignored: %d: %s", e.code, e.message.c_str());
+			eWarning("GstPlayer::handleJsonOutput - GStreamer error after the error, ignored: %d: %s", e.code, maskSecrets(e.message).c_str());
 			return;
 		}
-		eWarning("GstPlayer::handleJsonOutput - GStreamer error %d: %s", e.code, e.message.c_str());
+		eWarning("GstPlayer::handleJsonOutput - GStreamer error %d: %s", e.code, maskSecrets(e.message).c_str());
 		mErrorReported = true;
 		recvErrorMessage(e);
 	}
@@ -603,7 +603,7 @@ void GstPlayer::handleJsonOutput(cJSON *json)
 	else if (!strcmp(key, "GST_WARNING") || !strcmp(key, "PLAYBACK_REDIRECT"))
 	{
 		/* a problem gstplayer2 worked around (restart, pause), a followed redirect */
-		eDebug("GstPlayer::handleJsonOutput - %s: %s", key, cJsonGetStr(value, !strcmp(key, "GST_WARNING") ? "msg" : "uri").c_str());
+		eDebug("GstPlayer::handleJsonOutput - %s: %s", key, maskSecrets(cJsonGetStr(value, !strcmp(key, "GST_WARNING") ? "msg" : "uri")).c_str());
 	}
 	else if (!strcmp(key, "PLAYBACK_STOP"))
 	{

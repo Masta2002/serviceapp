@@ -57,6 +57,9 @@ jobs:
         gcc -fsyntax-only -Wall src/serviceapp/cJSON/cJSON.c || rc=1
         exit $rc
 
+    - name: Log mask test
+      run: make -C test log_mask && test/log_mask
+
   python:
     name: Python ${{ matrix.python }}
     runs-on: ubuntu-24.04
